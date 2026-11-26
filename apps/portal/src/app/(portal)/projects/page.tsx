@@ -4,14 +4,15 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
-import { useApiQuery, useMe } from "@/lib/api/hooks";
+import { useMe, usePagedQuery } from "@/lib/api/hooks";
 import { can } from "@/lib/rbac";
-import type { Page, Project } from "@/lib/types";
+import type { Project } from "@/lib/types";
 import { PROJECT_STATES } from "@/lib/api/work";
 import { fmtDate } from "@/lib/time";
-import { Button, Card, Field, FilterBar, Input, PageHeader, Progress, QueryState, Select, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
+import { Button, Card, Field, FilterBar, Input, LoadMore, PageHeader, Progress, QueryState, Select, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 import { Person, StateBadge, humanize } from "@/components/domain";
 import { ProjectFormDialog } from "@/components/work/ProjectForm";
+import { SavedFilters } from "@/components/SavedFilters";
 
 export default function ProjectsPage() {
   const me = useMe();
@@ -24,7 +25,7 @@ export default function ProjectsPage() {
     const t = setTimeout(() => setDebounced(q), 250);
     return () => clearTimeout(t);
   }, [q]);
-  const list = useApiQuery<Page<Project>>("/projects", { state: state || undefined, q: debounced || undefined, limit: 100 });
+  const list = usePagedQuery<Project>("/projects", { state: state || undefined, q: debounced || undefined });
 
   return (
     <>
@@ -43,6 +44,7 @@ export default function ProjectsPage() {
             </Select>
           </Field>
         </FilterBar>
+        <SavedFilters listKey="projects" current={{ state, q }} onApply={(f) => { setState(f.state ?? ""); setQ(f.q ?? ""); }} />
         <QueryState query={list} empty={(d) => d.items.length === 0} emptyTitle="No projects" emptyDescription="Projects you manage or belong to will appear here.">
           {(d) => (
             <Table>
@@ -70,6 +72,7 @@ export default function ProjectsPage() {
             </Table>
           )}
         </QueryState>
+        <LoadMore hasMore={list.hasMore} loading={list.loadingMore} onClick={list.loadMore} />
       </Card>
       {creating && <ProjectFormDialog onClose={() => setCreating(false)} onSaved={(p) => router.push(`/projects/${p.id}`)} />}
     </>

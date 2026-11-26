@@ -1,8 +1,42 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
+const isDev = process.env.NODE_ENV !== "production";
+
+/** Origin of the NestJS API, when configured, so the browser may call it (section 25: CSP). */
+function apiOrigin() {
+  try {
+    return process.env.NEXT_PUBLIC_API_BASE_URL ? new URL(process.env.NEXT_PUBLIC_API_BASE_URL).origin : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Content-Security-Policy. 'unsafe-inline' for scripts covers Next.js's inline bootstrap and the
+ * pre-paint theme script; 'unsafe-eval' is only needed by the dev server's hot reload.
+ * Uploaded media is never rendered as active content (object-src 'none', no frames).
+ */
+const csp = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  `connect-src 'self'${apiOrigin() ? " " + apiOrigin() : ""}${isDev ? " ws: wss:" : ""}`,
+  "media-src 'self' blob:",
+  "object-src 'none'",
+  "frame-src 'none'",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  ...(isDev ? [] : ["upgrade-insecure-requests"]),
+].join("; ");
+
 /** @type {import('next').NextConfig} */
 const securityHeaders = [
+  { key: "Content-Security-Policy", value: csp },
+  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },

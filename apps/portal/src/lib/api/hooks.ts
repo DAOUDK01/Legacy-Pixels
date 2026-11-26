@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient, type QueryKey, type UseQueryOptions } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryKey, type UseQueryOptions } from "@tanstack/react-query";
 import { api, ApiError, newIdempotencyKey, request, type HttpMethod, type RequestOptions } from "./transport";
 import type { Me, Employee, LeaveType, Holiday, ProjectState } from "@/lib/types";
 
@@ -16,6 +16,36 @@ export function useApiQuery<T>(
     enabled: path !== null && (options.enabled ?? true),
     ...options,
   });
+}
+
+/**
+ * Cursor-paginated list (section 23: `limit` max 100 + opaque `cursor`). Returns a QueryState-compatible
+ * object whose data merges all loaded pages: `{ ...firstPageFields, items }`.
+ */
+export function usePagedQuery<Item, Extra extends object = object>(
+  path: string | null,
+  query: RequestOptions["query"] = {},
+  pageSize = 25,
+) {
+  type PageT = Extra & { items: Item[]; nextCursor?: string };
+  const q = useInfiniteQuery<PageT, ApiError>({
+    queryKey: [path, { ...query, limit: pageSize }],
+    queryFn: ({ pageParam }) => api.get<PageT>(path!, { ...query, limit: pageSize, cursor: (pageParam as string | undefined) ?? undefined }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor,
+    enabled: path !== null,
+  });
+  const data = q.data ? ({ ...q.data.pages[0], items: q.data.pages.flatMap((p) => p.items), nextCursor: undefined } as PageT) : undefined;
+  return {
+    data,
+    isLoading: q.isLoading,
+    isFetching: q.isFetching,
+    error: q.error,
+    refetch: q.refetch,
+    hasMore: !!q.hasNextPage,
+    loadMore: () => q.fetchNextPage(),
+    loadingMore: q.isFetchingNextPage,
+  };
 }
 
 export interface MutationVars {

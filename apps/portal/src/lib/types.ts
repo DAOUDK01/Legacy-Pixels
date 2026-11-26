@@ -329,6 +329,8 @@ export interface DailyAttendance {
   scheduledEnd?: ISODateTime;
   checkIn?: ISODateTime;
   checkOut?: ISODateTime;
+  /** Set when a missing checkout was auto-closed (shift end + policy hours); review required. */
+  provisionalEnd?: ISODateTime;
   breakMinutes: number;
   scheduledMinutes: number;
   creditedMinutes: number;
@@ -684,9 +686,21 @@ export interface Notification {
   body: string;
   href?: string;
   mandatory: boolean;
+  /** Ordinary notices created during the recipient's quiet hours are held until this time. */
+  deliverAfter?: ISODateTime;
   readAt?: ISODateTime;
   createdAt: ISODateTime;
 }
+
+/** Ordinary reminders can be reduced; mandatory security/policy notices always stay visible (section 15). */
+export interface NotificationPreferences {
+  /** Kinds the user has switched off. Mandatory kinds are ignored here. */
+  muted: NotificationKind[];
+  quietHours: { enabled: boolean; start: string; end: string }; // HH:mm in the user's timezone
+  email: boolean; // optional transactional email (never contains salaries, screenshots or leave notes)
+}
+
+export const MANDATORY_NOTIFICATION_KINDS: NotificationKind[] = ["SECURITY", "POLICY_ACK", "SYNC_FAILURE"];
 
 export interface AuditEvent {
   id: UUID;

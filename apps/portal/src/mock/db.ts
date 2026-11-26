@@ -56,7 +56,13 @@ export interface MockDb {
   policies: T.PolicyVersion[];
   notifications: T.Notification[];
   audit: T.AuditEvent[];
-  sim: { driveUnavailable: boolean; latencyMs: number };
+  sim: { driveUnavailable: boolean; latencyMs: number; agentKillSwitch?: boolean };
+  /** Device credential hashes by device id (agent ingestion, section 12). Optional for older stored demos. */
+  deviceCredentials?: Record<string, string>;
+  /** Accepted agent event ids and next expected sequence per device (dedupe + gap detection). */
+  agentIngest?: Record<string, { eventIds: string[]; nextSeq: number }>;
+  /** Per-user notification preferences (section 15). */
+  notificationPrefs?: Record<string, T.NotificationPreferences>;
 }
 
 export const DB_SCHEMA = 3;

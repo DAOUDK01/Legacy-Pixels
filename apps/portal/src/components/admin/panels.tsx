@@ -572,9 +572,9 @@ export function DemoControls() {
   const qc = useQueryClient();
   const router = useRouter();
   const toast = useToast();
-  const sim = useApiQuery<{ driveUnavailable: boolean; latencyMs: number }>("/_mock/sim");
+  const sim = useApiQuery<{ driveUnavailable: boolean; latencyMs: number; agentKillSwitch?: boolean }>("/_mock/sim");
   const [resetting, setResetting] = useState(false);
-  const setSim = async (patch: Partial<{ driveUnavailable: boolean; latencyMs: number }>) => {
+  const setSim = async (patch: Partial<{ driveUnavailable: boolean; latencyMs: number; agentKillSwitch: boolean }>) => {
     await api.post("/_mock/sim", patch);
     await qc.invalidateQueries();
   };
@@ -586,6 +586,7 @@ export function DemoControls() {
           {(s) => (
             <div className="space-y-4">
               <Checkbox label="Simulate Google Drive outage" description="Media finalization fails with DEPENDENCY_UNAVAILABLE; existing metadata stays readable." checked={s.driveUnavailable} onChange={(v) => setSim({ driveUnavailable: v })} />
+              <Checkbox label="Agent kill switch" description="Disables new tracking sessions and stops collection at each agent's next lease refresh (section 12)." checked={!!s.agentKillSwitch} onChange={(v) => setSim({ agentKillSwitch: v })} />
               <Field label={`Simulated API latency: ${s.latencyMs} ms`} htmlFor="sim-lat">
                 <input id="sim-lat" type="range" min={0} max={2000} step={50} value={s.latencyMs} onChange={(e) => setSim({ latencyMs: Number(e.target.value) })} className="w-full max-w-sm accent-brand-600" />
               </Field>

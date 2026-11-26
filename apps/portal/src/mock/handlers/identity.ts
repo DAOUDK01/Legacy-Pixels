@@ -1,11 +1,12 @@
 /** Identity, session, notifications, lookups, search and dashboard routes. */
 import type * as T from "@/lib/types";
+import { MANDATORY_NOTIFICATION_KINDS } from "@/lib/types";
 import { can, ROLE_LABELS, scopeOf } from "@/lib/rbac";
 import { businessDate } from "@/lib/time";
 import { resetDb } from "../db";
 import {
-  audit, buildMe, canSeeTask, fail, matchesSearch, nowIso, readSession, rolesForUser, visibleEmployees,
-  visibleProjectIds, writeSession, type MockReq,
+  audit, buildMe, canSeeTask, DEFAULT_NOTIFICATION_PREFS, fail, matchesSearch, nowIso, prefsFor, readSession, rolesForUser,
+  validation, visibleEmployees, visibleProjectIds, writeSession, type MockReq,
 } from "../helpers";
 import { route } from "../routes";
 
@@ -235,7 +236,10 @@ export const identityRoutes = [
   route("GET", "/dashboard", (req) => dashboard(req)),
 
   route("GET", "/notifications", (req) => {
-    const items = req.db.notifications.filter((n) => n.userId === req.me.user.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const now = nowIso();
+    const items = req.db.notifications
+      .filter((n) => n.userId === req.me.user.id && (!n.deliverAfter || n.deliverAfter <= now))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     const filtered = req.query.unread === "true" ? items.filter((n) => !n.readAt) : items;
     return { items: filtered, unread: items.filter((n) => !n.readAt).length };
   }),
@@ -248,6 +252,32 @@ export const identityRoutes = [
   route("POST", "/notifications/read-all", (req) => {
     for (const n of req.db.notifications) if (n.userId === req.me.user.id && !n.readAt) n.readAt = nowIso();
     return { ok: true };
+  }),
+
+  /** Notification preferences: ordinary reminders can be reduced; mandatory notices can't (section 15). */
+  route("GET", "/me/notification-preferences", (req) => ({
+    preferences: prefsFor(req.db, req.me.user.id),
+    mandatoryKinds: MANDATORY_NOTIFICATION_KINDS,
+    timezone: req.me.employee?.timezone ?? req.db.organization.timezone,
+    heldCount: req.db.notifications.filter((n) => n.userId === req.me.user.id && n.deliverAfter && n.deliverAfter > nowIso()).length,
+  })),
+  route("PUT", "/me/notification-preferences", (req) => {
+    const body = req.body as Partial<T.NotificationPreferences>;
+    const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/;
+    const errors: Record<string, string> = {};
+    const q = body.quietHours ?? DEFAULT_NOTIFICATION_PREFS.quietHours;
+    if (!hhmm.test(q.start)) errors.start = "Use HH:mm.";
+    if (!hhmm.test(q.end)) errors.end = "Use HH:mm.";
+    if (q.enabled && q.start === q.end) errors.end = "Quiet hours must start and end at different times.";
+    if (Object.keys(errors).length) validation(errors);
+    const prefs: T.NotificationPreferences = {
+      muted: (body.muted ?? []).filter((k) => !MANDATORY_NOTIFICATION_KINDS.includes(k)),
+      quietHours: { enabled: !!q.enabled, start: q.start, end: q.end },
+      email: !!body.email,
+    };
+    req.db.notificationPrefs = { ...(req.db.notificationPrefs ?? {}), [req.me.user.id]: prefs };
+    audit(req, "notification.preferences.update", "User", req.me.user.id);
+    return { preferences: prefs };
   }),
 
   /** Picker data, filtered to what the caller may see. */

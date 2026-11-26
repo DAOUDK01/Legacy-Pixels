@@ -52,7 +52,11 @@ export interface ReportResult {
 export interface ExportResult {
   id: string;
   filename: string;
-  csv: string;
+  format: "CSV" | "PDF";
+  /** Present for CSV exports. */
+  csv?: string;
+  /** Present for PDF exports (base64-encoded application/pdf). */
+  pdfBase64?: string;
   expiresAt: string;
 }
 

@@ -169,13 +169,18 @@ export function computeDaily(db: MockDb, employeeId: string, date: string): T.Da
   }
 
   const inT = new Date(checkIn).getTime();
+  // Proposed auto-close: shift end + N hours (attendance policy, default 2) creates a provisional
+  // end and a review flag. It is never approved pay evidence and never an assumed full shift.
+  const autoCloseAt = sEnd + autoCloseHours(db) * 3600000;
   let outT: number;
+  let autoClosed = false;
   if (checkOut) outT = new Date(checkOut).getTime();
-  else if (date === today && now < sEnd + 2 * 3600000) outT = now;
+  else if (now < autoCloseAt) outT = Math.max(inT, now);
   else {
-    // Missing checkout: provisional end at last known event, never an assumed full shift.
-    outT = Math.max(inT, ...events.map((e) => new Date(e.occurredAt).getTime()));
-    flags.push("Missing checkout — provisional end, review required");
+    outT = Math.max(inT, autoCloseAt);
+    autoClosed = true;
+    day.provisionalEnd = new Date(outT).toISOString();
+    flags.push(`Missing checkout — auto-closed at shift end + ${autoCloseHours(db)}h (provisional, review required)`);
   }
   let credited = overlap(inT, outT, sStart, sEnd) / MIN;
   for (const [b1, b2] of breaks) credited -= overlap(b1, b2, Math.max(inT, sStart), Math.min(outT, sEnd)) / MIN;
@@ -184,7 +189,7 @@ export function computeDaily(db: MockDb, employeeId: string, date: string): T.Da
   day.creditedMinutes = Math.max(0, Math.min(Math.round(credited), day.scheduledMinutes));
 
   const lateBy = Math.round((inT - sStart) / MIN);
-  if (!checkOut && !(date === today)) {
+  if (autoClosed) {
     day.status = "INCOMPLETE";
     day.provisional = true;
   } else if (lateBy > s.graceMinutes) {
@@ -193,12 +198,19 @@ export function computeDaily(db: MockDb, employeeId: string, date: string): T.Da
   } else {
     day.status = "PRESENT";
   }
-  if (date === today && !checkOut) {
+  if (!checkOut && !autoClosed) {
     day.provisional = true;
     flags.push("In progress");
   }
   if (events.some((e) => Math.abs(new Date(e.receivedAt).getTime() - new Date(e.occurredAt).getTime()) > 2 * MIN)) flags.push("Clock skew detected");
   return day;
+}
+
+/** Auto-close delay from the approved attendance policy (proposed default 2 hours, section 8). */
+function autoCloseHours(db: MockDb): number {
+  const p = db.policies.find((x) => x.type === "ATTENDANCE" && x.status === "APPROVED");
+  const v = Number(p?.config.autoCloseHours);
+  return Number.isFinite(v) && v >= 0 ? v : 2;
 }
 
 function rangeDays(from: string, to: string): string[] {

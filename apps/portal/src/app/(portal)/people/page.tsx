@@ -3,10 +3,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Mail, Phone } from "lucide-react";
-import { useApiQuery, useLookups } from "@/lib/api/hooks";
+import { useLookups, usePagedQuery } from "@/lib/api/hooks";
+import { SavedFilters } from "@/components/SavedFilters";
 import type { DirectoryRow } from "@/lib/api/people";
 import { ROLE_LABELS } from "@/lib/rbac";
-import { Avatar, Card, Field, FilterBar, Input, PageHeader, QueryState, Select, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
+import { Avatar, Card, Field, FilterBar, Input, LoadMore, PageHeader, QueryState, Select, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 import { StateBadge } from "@/components/domain";
 import { InviteButton } from "@/components/people/InviteButton";
 
@@ -15,7 +16,7 @@ export default function DirectoryPage() {
   const [team, setTeam] = useState("");
   const [status, setStatus] = useState("");
   const lookups = useLookups();
-  const query = useApiQuery<{ items: DirectoryRow[] }>("/employees", { q, team, status });
+  const query = usePagedQuery<DirectoryRow>("/employees", { q, team, status });
 
   return (
     <>
@@ -38,6 +39,7 @@ export default function DirectoryPage() {
             </Select>
           </Field>
         </FilterBar>
+        <SavedFilters listKey="people" current={{ q, team, status }} onApply={(f) => { setQ(f.q ?? ""); setTeam(f.team ?? ""); setStatus(f.status ?? ""); }} />
         <QueryState query={query} empty={(d) => d.items.length === 0} emptyTitle="No matching people" emptyDescription="Try a different search or filter.">
           {(d) => (
             <>
@@ -90,6 +92,7 @@ export default function DirectoryPage() {
             </>
           )}
         </QueryState>
+        <LoadMore hasMore={query.hasMore} loading={query.loadingMore} onClick={query.loadMore} />
       </Card>
     </>
   );

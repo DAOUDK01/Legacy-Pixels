@@ -5,6 +5,7 @@ import type * as T from "@/lib/types";
 import { can, PRIVILEGED_ROLES, scopeOf } from "@/lib/rbac";
 import { addDays, businessDate, weekday, zonedToUtc } from "@/lib/time";
 import { toCsv } from "@/lib/csv";
+import { buildPdf, bytesToBase64 } from "@/lib/pdf";
 import type {
   AgentVersionsDto, ChecklistDto, ExportResult, MediaHealthDto, ReportColumn, ReportResult, RetentionDto,
 } from "@/lib/api/admin";
@@ -653,11 +654,25 @@ export const adminRoutes = [
     requirePerm(req.me, "report.read");
     const key = String(req.body.key ?? "");
     req.query = { ...(req.body.filters ?? {}) };
+    const format = req.body.format === "PDF" ? "PDF" : "CSV";
+    // Same scoped report builder for both formats, so PDF can't reveal more than CSV or the screen.
     const report = buildReport(req, key);
-    const csv = toCsv(report.columns, report.rows);
     const id = uuid();
-    audit(req, "report.export", "Report", key, { after: { rows: report.rows.length, filters: req.body.filters ?? {} } });
+    audit(req, "report.export", "Report", key, { after: { format, rows: report.rows.length, filters: req.body.filters ?? {} } });
     const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
-    return { id, filename: `${key}-${stamp}.csv`, csv, expiresAt: new Date(Date.now() + 24 * 3600_000).toISOString() };
+    const expiresAt = new Date(Date.now() + 24 * 3600_000).toISOString();
+    if (format === "CSV") return { id, format, filename: `${key}-${stamp}.csv`, csv: toCsv(report.columns, report.rows), expiresAt };
+    const m = report.meta;
+    const who = req.me.employee?.displayName ?? req.me.user.email;
+    const pdf = buildPdf({
+      title: report.title,
+      subtitle: `Legacy Pixels Workforce · ${Object.entries(req.body.filters ?? {}).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(" · ") || "No filters"}`,
+      meta: `Timezone ${m.timezone} | Generated ${m.generatedAt.slice(0, 16).replace("T", " ")} UTC | Data cutoff ${m.dataCutoff.slice(0, 16).replace("T", " ")} UTC | Policy v${m.policyVersion} | ${m.state}`,
+      watermark: `Exported by ${who} · ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC · Export ${id.slice(0, 8)}`,
+      columns: report.columns,
+      rows: report.rows,
+      footerNotes: [...(report.notes ?? []), "Values outside the exporter's authorization are omitted or shown as Restricted. Download link expires in 24 hours."],
+    });
+    return { id, format, filename: `${key}-${stamp}.pdf`, pdfBase64: bytesToBase64(pdf), expiresAt };
   }),
 ];

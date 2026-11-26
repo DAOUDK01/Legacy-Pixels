@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import { History, MoreHorizontal, Plus } from "lucide-react";
-import { useApiMutation, useApiQuery, useLookups, useMe } from "@/lib/api/hooks";
+import { useApiMutation, useApiQuery, useLookups, useMe, usePagedQuery } from "@/lib/api/hooks";
+import { SavedFilters } from "@/components/SavedFilters";
 import type { AssetHistoryEntry, AssetRow } from "@/lib/api/people";
 import { can } from "@/lib/rbac";
 import { fmtDate, fmtDateTime } from "@/lib/time";
 import {
-  Badge, Button, Card, ConfirmDialog, Dialog, Field, FilterBar, InlineError, Input, Notice, PageHeader, QueryState, Select,
+  Badge, Button, Card, ConfirmDialog, Dialog, Field, FilterBar, InlineError, Input, LoadMore, Notice, PageHeader, QueryState, Select,
   Table, TBody, TD, TH, THead, TR, Textarea, Timeline, type Tone,
 } from "@/components/ui";
 import { Person, StateBadge } from "@/components/domain";
@@ -22,7 +23,7 @@ export default function AssetsPage() {
   const [state, setState] = useState("");
   const [creating, setCreating] = useState(false);
   const [active, setActive] = useState<{ asset: AssetRow; action: Action } | null>(null);
-  const query = useApiQuery<{ items: AssetRow[]; types: string[] }>("/assets", { q, type, state });
+  const query = usePagedQuery<AssetRow, { types: string[] }>("/assets", { q, type, state });
   const manage = can(me.data, "asset.manage");
   const toast = useToast();
   const ack = useApiMutation("POST", "/assets/x/acknowledge", { invalidate: ["/assets"], onSuccess: () => toast({ tone: "success", title: "Receipt acknowledged" }) });
@@ -50,6 +51,7 @@ export default function AssetsPage() {
             </Select>
           </Field>
         </FilterBar>
+        <SavedFilters listKey="assets" current={{ q, type, state }} onApply={(f) => { setQ(f.q ?? ""); setType(f.type ?? ""); setState(f.state ?? ""); }} />
         <QueryState query={query} empty={(d) => d.items.length === 0} emptyTitle="No assets" emptyDescription={manage ? "Add equipment to start tracking custody." : "No equipment is assigned to you."}>
           {(d) => (
             <Table>
@@ -76,6 +78,7 @@ export default function AssetsPage() {
             </Table>
           )}
         </QueryState>
+        <LoadMore hasMore={query.hasMore} loading={query.loadingMore} onClick={query.loadMore} />
       </Card>
       <CreateAssetDialog open={creating} onClose={() => setCreating(false)} />
       {active && <ActionDialog asset={active.asset} action={active.action} onClose={() => setActive(null)} />}

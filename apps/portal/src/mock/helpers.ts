@@ -1,6 +1,8 @@
 /** Shared helpers for mock route handlers: errors, authz, audit, notifications, versioning. */
 import type * as T from "@/lib/types";
+import { MANDATORY_NOTIFICATION_KINDS } from "@/lib/types";
 import { can, permissionsFor, scopeOf } from "@/lib/rbac";
+import { addDays, businessDate, zonedToUtc } from "@/lib/time";
 import { getDb, type MockDb } from "./db";
 
 export class MockHttpError extends Error {
@@ -207,6 +209,51 @@ export function audit(
   });
 }
 
+export const DEFAULT_NOTIFICATION_PREFS: T.NotificationPreferences = {
+  muted: [],
+  quietHours: { enabled: false, start: "20:00", end: "08:00" },
+  email: false,
+};
+
+export function prefsFor(db: MockDb, userId: string): T.NotificationPreferences {
+  return db.notificationPrefs?.[userId] ?? DEFAULT_NOTIFICATION_PREFS;
+}
+
+const toMinutes = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return h * 60 + m;
+};
+
+/**
+ * If `now` falls inside the user's quiet hours (in their timezone), returns when the window ends.
+ * Handles windows that cross midnight (e.g. 20:00–08:00).
+ */
+export function quietHoursEnd(prefs: T.NotificationPreferences, tz: string, now = new Date()): string | undefined {
+  const q = prefs.quietHours;
+  if (!q.enabled || q.start === q.end) return undefined;
+  const localDate = businessDate(now, tz);
+  const local = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).format(now);
+  const cur = toMinutes(local);
+  const s = toMinutes(q.start);
+  const e = toMinutes(q.end);
+  const inside = s < e ? cur >= s && cur < e : cur >= s || cur < e;
+  if (!inside) return undefined;
+  const endDate = s < e || cur < e ? localDate : addDays(localDate, 1);
+  return zonedToUtc(endDate, q.end, tz);
+}
+
+/**
+ * Create a notification honouring the recipient's preferences: muted ordinary kinds are skipped,
+ * ordinary notices during quiet hours are held; mandatory security/policy notices always go through.
+ */
+function deliver(db: MockDb, userId: string, tz: string, n: Omit<T.Notification, "id" | "userId" | "createdAt" | "mandatory"> & { mandatory?: boolean }): void {
+  const mandatory = !!n.mandatory || MANDATORY_NOTIFICATION_KINDS.includes(n.kind);
+  const prefs = prefsFor(db, userId);
+  if (!mandatory && prefs.muted.includes(n.kind)) return;
+  const deliverAfter = mandatory ? undefined : quietHoursEnd(prefs, tz);
+  db.notifications.unshift({ id: uuid(), userId, createdAt: nowIso(), ...n, mandatory, deliverAfter });
+}
+
 export function notifyEmployee(
   db: MockDb,
   employeeId: string | undefined,
@@ -214,7 +261,7 @@ export function notifyEmployee(
 ): void {
   const emp = db.employees.find((e) => e.id === employeeId);
   if (!emp?.userId) return;
-  db.notifications.unshift({ id: uuid(), userId: emp.userId, createdAt: nowIso(), mandatory: false, ...n });
+  deliver(db, emp.userId, emp.timezone || db.organization.timezone, n);
 }
 
 export function notifyRole(
@@ -224,7 +271,8 @@ export function notifyRole(
 ): void {
   for (const u of db.users) {
     if (u.status === "ACTIVE" && rolesForUser(db, u.id).includes(role)) {
-      db.notifications.unshift({ id: uuid(), userId: u.id, createdAt: nowIso(), mandatory: false, ...n });
+      const emp = db.employees.find((e) => e.userId === u.id);
+      deliver(db, u.id, emp?.timezone || db.organization.timezone, n);
     }
   }
 }
@@ -235,8 +283,15 @@ export function reauthFresh(me: T.Me, withinMinutes = 10): boolean {
 
 /** Cursor pagination over an already-sorted array (opaque cursor = offset). */
 export function paginate<X>(rows: X[], query: Record<string, string>): T.Page<X> {
-  const limit = Math.min(Number(query.limit ?? 50) || 50, 100);
-  const offset = query.cursor ? Number(atob(query.cursor)) || 0 : 0;
+  const limit = Math.max(1, Math.min(Number(query.limit ?? 50) || 50, 100));
+  let offset = 0;
+  if (query.cursor) {
+    try {
+      offset = Math.max(0, Number(atob(query.cursor)) || 0);
+    } catch {
+      fail(400, "VALIDATION_ERROR", "Invalid cursor.");
+    }
+  }
   const items = rows.slice(offset, offset + limit);
   const next = offset + limit < rows.length ? btoa(String(offset + limit)) : undefined;
   return { items, nextCursor: next };

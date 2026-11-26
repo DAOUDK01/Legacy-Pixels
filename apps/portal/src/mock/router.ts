@@ -5,7 +5,7 @@
 import type { ApiErrorBody, Me } from "@/lib/types";
 import { ApiError, type HttpMethod, type RequestOptions } from "@/lib/api/transport";
 import { getDb, persist } from "./db";
-import { MockHttpError, buildMe, readSession, writeSession, type MockReq } from "./helpers";
+import { MockHttpError, buildMe, paginate, readSession, writeSession, type MockReq } from "./helpers";
 import type { RouteDef } from "./routes";
 import { identityRoutes } from "./handlers/identity";
 import { workRoutes } from "./handlers/work";
@@ -15,6 +15,7 @@ import { performanceRoutes } from "./handlers/performance";
 import { payrollRoutes } from "./handlers/payroll";
 import { peopleRoutes } from "./handlers/people";
 import { adminRoutes } from "./handlers/admin";
+import { agentRoutes } from "./handlers/agent";
 
 interface Compiled extends RouteDef {
   regex: RegExp;
@@ -30,6 +31,7 @@ const compiled: Compiled[] = [
   ...payrollRoutes,
   ...peopleRoutes,
   ...adminRoutes,
+  ...agentRoutes,
 ].map((r) => {
   const keys: string[] = [];
   const pattern = r.path.replace(/:([a-zA-Z]+)/g, (_, k) => {
@@ -94,7 +96,16 @@ export async function mockRequest<T>(method: HttpMethod, rawPath: string, opts: 
 
   const req: MockReq = { method, path, params, query, body: opts.body ?? {}, ifMatch: opts.ifMatch, me: me as Me, db };
   try {
-    const result = await route.handler(req);
+    let result = await route.handler(req);
+    // Cursor pagination (section 23): when the caller passes `limit`, list results become
+    // {items, nextCursor} with an opaque cursor; object results paginate their `items` array.
+    if (method === "GET" && query.limit !== undefined) {
+      if (Array.isArray(result)) result = paginate(result, query);
+      else if (result && typeof result === "object" && Array.isArray((result as { items?: unknown }).items) && !("nextCursor" in (result as object))) {
+        const r = result as { items: unknown[] };
+        result = { ...r, ...paginate(r.items, query) };
+      }
+    }
     if (method !== "GET") persist();
     if (idemKey) idempotency.set(idemKey, { bodyHash, result });
     return structuredClone(result) as T;

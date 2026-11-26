@@ -80,3 +80,10 @@ src/
 - Tracking screens explain plainly what is and isn't collected; gaps show as *unknown*, never idle or worked time.
 - Productivity scores are shown for coaching only and never feed wages automatically.
 - No CRM, sales, revenue or profitability metrics appear anywhere.
+- A Content-Security-Policy (plus HSTS, nosniff, frame-deny) is sent on every response (`next.config.mjs`).
+- Lists use `limit` + opaque `cursor` paging; projects, people and assets support named saved filters (per user).
+- Notification preferences: ordinary kinds can be muted and held during quiet hours; security, policy and sync notices are mandatory.
+- Reports export as CSV (formula-injection safe) or PDF (watermarked with the exporter); both are audited and share one scoped builder.
+- A missing checkout is auto-closed at shift end + the attendance policy's hours (default 2) as a provisional, flagged end.
+- The mock implements the agent's device endpoints (`/agent/enroll`, `/config`, `/sessions`, `/lease`, `/batches`, `/stop`) with dedupe,
+  sequence-gap detection and a kill switch, covered by tests for AC05/AC06. The Windows agent itself is a separate deliverable.

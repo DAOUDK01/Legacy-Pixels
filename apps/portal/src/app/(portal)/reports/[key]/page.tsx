@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { useParams } from "next/navigation";
-import { Download } from "lucide-react";
+import { Download, FileText } from "lucide-react";
+import { base64ToBytes } from "@/lib/pdf";
 import { useApiQuery, useLookups } from "@/lib/api/hooks";
 import { api, errorMessage } from "@/lib/api/transport";
 import type { ExportResult, ReportResult } from "@/lib/api/admin";
@@ -21,26 +22,30 @@ export default function ReportViewer() {
   const lookups = useLookups();
   const q = useApiQuery<ReportResult>(`/reports/${key}`, filters);
   const toast = useToast();
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<"CSV" | "PDF" | null>(null);
   const cat = REPORT_CATALOG.find((r) => r.key === key);
   const set = (k: keyof typeof filters) => (e: { target: { value: string } }) => setFilters({ ...filters, [k]: e.target.value });
 
-  const exportCsv = async () => {
-    setExporting(true);
+  /** Both formats come from the same server-side, authorization-scoped report and are audited. */
+  const exportAs = async (format: "CSV" | "PDF") => {
+    setExporting(format);
     try {
-      const res = await api.post<ExportResult>("/reports/exports", { key, filters });
-      const blob = new Blob([res.csv], { type: "text/csv;charset=utf-8" });
+      const res = await api.post<ExportResult>("/reports/exports", { key, filters, format });
+      const blob =
+        format === "PDF" && res.pdfBase64
+          ? new Blob([base64ToBytes(res.pdfBase64) as BlobPart], { type: "application/pdf" })
+          : new Blob([res.csv ?? ""], { type: "text/csv;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
       a.download = res.filename;
       a.click();
-      URL.revokeObjectURL(url);
-      toast({ tone: "success", title: "Export ready", body: "The export was logged and its download link expires in 24 hours." });
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast({ tone: "success", title: `${format} export ready`, body: "The export was logged and its download link expires in 24 hours." });
     } catch (e) {
       toast({ tone: "error", title: "Export failed", body: errorMessage(e) });
     } finally {
-      setExporting(false);
+      setExporting(null);
     }
   };
 
@@ -50,7 +55,12 @@ export default function ReportViewer() {
         breadcrumbs={[{ label: "Reports", href: "/reports" }, { label: cat?.title ?? key }]}
         title={cat?.title ?? "Report"}
         description={cat?.description}
-        actions={<Button variant="outline" icon={<Download className="h-4 w-4" />} loading={exporting} disabled={!q.data} onClick={exportCsv}>Export CSV</Button>}
+        actions={
+          <>
+            <Button variant="outline" icon={<Download className="h-4 w-4" />} loading={exporting === "CSV"} disabled={!q.data || !!exporting} onClick={() => exportAs("CSV")}>Export CSV</Button>
+            <Button variant="outline" icon={<FileText className="h-4 w-4" />} loading={exporting === "PDF"} disabled={!q.data || !!exporting} onClick={() => exportAs("PDF")}>Export PDF</Button>
+          </>
+        }
       />
       <Card>
         <FilterBar>

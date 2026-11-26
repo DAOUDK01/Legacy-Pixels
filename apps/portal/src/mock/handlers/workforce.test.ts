@@ -16,6 +16,16 @@ describe("daily attendance (section 8, AC04)", () => {
     }
   });
 
+  it("auto-closes a missing checkout at shift end + 2h as a provisional end, not a full shift", () => {
+    const date = addDays(today, -3);
+    const d = computeDaily(db, "emp-ali", date);
+    if (d.status === "OFF" || d.status === "HOLIDAY") return;
+    expect(d.checkOut).toBeUndefined();
+    expect(d.provisionalEnd).toBeDefined();
+    expect(new Date(d.provisionalEnd!).getTime() - new Date(d.scheduledEnd!).getTime()).toBe(2 * 3600000);
+    expect(d.flags.some((f) => f.includes("auto-closed"))).toBe(true);
+  });
+
   it("never credits more than eligible scheduled minutes", () => {
     for (let i = -14; i <= 0; i++) {
       for (const e of ["emp-ali", "emp-fatima", "emp-usman", "emp-hira"]) {

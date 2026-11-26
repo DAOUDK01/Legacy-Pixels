@@ -42,7 +42,7 @@ export function DailyTable({ days, timezone, onCorrect }: { days: DailyAttendanc
               {d.scheduledMinutes > 0 && <span className="block">{fmtMinutes(d.scheduledMinutes)} eligible</span>}
             </TD>
             <TD className="tabular-nums">{fmtTime(d.checkIn, timezone)}</TD>
-            <TD className="tabular-nums">{d.checkOut ? fmtTime(d.checkOut, timezone) : d.checkIn ? <span className="text-amber-600">—</span> : "—"}</TD>
+            <TD className="tabular-nums">{d.checkOut ? fmtTime(d.checkOut, timezone) : d.provisionalEnd ? <span className="text-amber-600" title="Auto-closed: provisional end pending review, not pay evidence">{fmtTime(d.provisionalEnd, timezone)}*</span> : d.checkIn ? <span className="text-amber-600">—</span> : "—"}</TD>
             <TD className="text-right tabular-nums">{d.breakMinutes ? fmtMinutes(d.breakMinutes) : "—"}</TD>
             <TD className="text-right font-medium tabular-nums">{d.scheduledMinutes || d.creditedMinutes ? fmtMinutes(d.creditedMinutes) : "—"}</TD>
             <TD className="text-right tabular-nums text-slate-500" title="Authorized tracking session time (separate evidence)">{d.trackedMinutes ? fmtMinutes(d.trackedMinutes) : "—"}</TD>
