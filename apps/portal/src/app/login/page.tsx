@@ -17,13 +17,29 @@ export default function LoginPage() {
   );
 }
 
+const OIDC_ERRORS: Record<string, string> = {
+  not_invited: "This Google account has not been invited to the portal. Ask an administrator for an invitation.",
+  account_inactive: "This account is not active. Contact HR.",
+  mfa_required: "Your role requires multi-factor authentication. Enable 2-Step Verification and sign in again.",
+  wrong_domain: "Please sign in with your Legacy Pixels Workspace account.",
+  email_not_verified: "Your identity provider has not verified this email address.",
+  state_expired: "The sign-in attempt expired. Please try again.",
+  sign_in_cancelled: "Sign-in was cancelled.",
+  not_configured: "Single sign-on is not configured on the server yet.",
+  provider_unavailable: "The identity provider could not be reached. Please try again shortly.",
+};
+
 function Login() {
   const router = useRouter();
   const params = useSearchParams();
   const qc = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const personas = useApiQuery<Persona[]>(API_MODE === "mock" ? "/auth/personas" : null);
+  // The mock always offers personas; the real API only does when its development sign-in is enabled
+  // (never in production), in which case this request simply fails and the identity provider is used.
+  const personas = useApiQuery<Persona[]>("/auth/personas", undefined, { retry: false });
+  const devPersonas = Array.isArray(personas.data) && personas.data.length > 0;
+  const oidcError = params.get("error");
   const next = params.get("next") && params.get("next")!.startsWith("/") ? params.get("next")! : "/";
   const reason = params.get("reason");
 
@@ -69,15 +85,20 @@ function Login() {
           {reason === "idle" && <div className="mt-4"><Notice tone="amber">You were signed out after 30 minutes of inactivity.</Notice></div>}
           {error && <div className="mt-4"><InlineError message={error} /></div>}
 
-          {API_MODE === "http" ? (
+          {oidcError && <div className="mt-4"><InlineError message={OIDC_ERRORS[oidcError] ?? "Sign-in could not be completed. Please try again."} /></div>}
+
+          {API_MODE === "http" && !devPersonas ? (
+            personas.isLoading ? <Button className="mt-6" variant="ghost" loading>Loading</Button> :
             <a href={`${process.env.NEXT_PUBLIC_API_BASE_URL ?? "/v1"}/auth/oidc/start?next=${encodeURIComponent(next)}`} className="mt-6 flex h-11 w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white text-sm font-medium text-slate-800 shadow-sm hover:bg-slate-50">
               <KeyRound className="h-4 w-4" /> Continue with Google Workspace
             </a>
           ) : (
             <>
               <div className="mt-6">
-                <Notice tone="blue" title="Demo sign-in">
-                  The identity provider is simulated. Pick a person to see the portal with their role and permissions.
+                <Notice tone="blue" title={API_MODE === "http" ? "Development sign-in" : "Demo sign-in"}>
+                  {API_MODE === "http"
+                    ? "The API's development sign-in is enabled. Pick a person to sign in with their role and permissions."
+                    : "The identity provider is simulated. Pick a person to see the portal with their role and permissions."}
                 </Notice>
               </div>
               <ul className="mt-4 grid gap-2 sm:grid-cols-2">
@@ -98,7 +119,7 @@ function Login() {
                   </li>
                 ))}
               </ul>
-              <button
+              {API_MODE === "mock" && <button
                 onClick={async () => {
                   await api.post("/_mock/reset");
                   qc.clear();
@@ -107,7 +128,7 @@ function Login() {
                 className="mt-6 inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800"
               >
                 <RotateCcw className="h-3.5 w-3.5" /> Reset demo data
-              </button>
+              </button>}
             </>
           )}
           <p className="mt-8 text-xs text-slate-500">

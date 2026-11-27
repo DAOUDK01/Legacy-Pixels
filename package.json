@@ -2,13 +2,17 @@
   "name": "legacy-pixels",
   "version": "0.1.0",
   "private": true,
-  "description": "Legacy Pixels Workforce Portal monorepo. Run these from the repository root; they forward to apps/portal.",
+  "description": "Legacy Pixels Workforce Portal monorepo: apps/portal (Next.js) and apps/api (Laravel).",
   "scripts": {
     "postinstall": "cd apps/portal && npm install --no-audit --no-fund",
     "dev": "cd apps/portal && npm run dev",
     "build": "cd apps/portal && npm run build",
     "start": "cd apps/portal && npm run start",
     "typecheck": "cd apps/portal && npm run typecheck",
-    "test": "cd apps/portal && npm test"
+    "test": "cd apps/portal && npm test",
+    "api:setup": "cd apps/api && composer install && php -r \"file_exists('.env') || copy('.env.example', '.env');\" && php artisan key:generate --force && php artisan migrate:fresh --seed --force",
+    "api:serve": "cd apps/api && php artisan serve --host=127.0.0.1 --port=8000",
+    "api:test": "cd apps/api && php artisan test",
+    "api:openapi": "cd apps/api && php artisan openapi:generate"
   }
 }

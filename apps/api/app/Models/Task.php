@@ -1,0 +1,62 @@
+<?php
+
+namespace App\Models;
+
+use App\Models\Concerns\BelongsToOrganization;
+
+/** Task with one accountable assignee. State changes go through validated transitions only. */
+class Task extends BaseModel
+{
+    use BelongsToOrganization;
+
+    protected $table = 'tasks';
+
+    protected array $apiHidden = ['created_by', 'credit_disposition'];
+
+    protected function casts(): array
+    {
+        return [
+            'acceptance_checklist' => 'array',
+            'blocker' => 'array',
+            'baseline_points' => 'decimal:2',
+            'estimate_minutes' => 'integer',
+            'baseline_due_at' => 'datetime',
+            'due_at' => 'datetime',
+            'actual_start_at' => 'datetime',
+            'baseline_version' => 'integer',
+            'rubric_version' => 'integer',
+            'version' => 'integer',
+        ];
+    }
+
+    public const OPEN_STATES = ['ASSIGNED', 'IN_PROGRESS', 'REVISION_REQUESTED', 'BLOCKED'];
+
+    public const TERMINAL_STATES = ['COMPLETED', 'CANCELLED'];
+
+    /** @return list<string> predecessor task ids */
+    public function dependencyIds(): array
+    {
+        return TaskDependency::query()->where('successor_id', $this->id)->orderBy('created_at')->pluck('predecessor_id')->all();
+    }
+
+    public function toApi(): array
+    {
+        $row = $this->baseApi();
+        $row['acceptanceChecklist'] = $this->acceptance_checklist ?? [];
+        $row['brief'] = $this->brief ?? '';
+        $row['dependencyIds'] = $this->dependencyIds();
+
+        return $row;
+    }
+
+    /** toApi() for callers that already bulk-loaded predecessor ids (avoids N+1 on lists). */
+    public function toApiWith(array $dependencyIds): array
+    {
+        $row = $this->baseApi();
+        $row['acceptanceChecklist'] = $this->acceptance_checklist ?? [];
+        $row['brief'] = $this->brief ?? '';
+        $row['dependencyIds'] = array_values($dependencyIds);
+
+        return $row;
+    }
+}

@@ -51,6 +51,14 @@ const nextConfig = {
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
+  /**
+   * Browser -> Next.js -> API (specification section 2). When API_PROXY_TARGET is set, /v1 is proxied
+   * to the Laravel API so the session cookie stays first-party and no CORS is needed.
+   */
+  async rewrites() {
+    const target = (process.env.API_PROXY_TARGET ?? "").replace(/\/$/, "");
+    return target ? [{ source: "/v1/:path*", destination: `${target}/v1/:path*` }] : [];
+  },
 };
 
 export default nextConfig;

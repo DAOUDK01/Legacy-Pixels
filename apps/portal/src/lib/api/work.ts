@@ -1,6 +1,6 @@
 /** Delivery domain DTOs and the chunked upload client (spec sections 7, 18, 24). */
 import type * as T from "@/lib/types";
-import { api, API_MODE, ApiError, newIdempotencyKey } from "./transport";
+import { api, API_MODE, ApiError, BASE_URL, newIdempotencyKey, readCsrfToken } from "./transport";
 
 export type TaskRow = T.Task & { projectCode: string; projectName: string; dependencyBlocked: boolean };
 export type SubmissionView = T.Submission & { media: T.MediaAsset[]; previousMedia?: T.MediaAsset[] };
@@ -107,7 +107,6 @@ export interface UploadProgress {
   error?: string;
 }
 
-const BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/v1";
 
 async function withRetry<X>(fn: () => Promise<X>, attempts = 4): Promise<X> {
   let last: unknown;
@@ -151,7 +150,12 @@ export async function uploadFile(
         const res = await fetch(`${BASE_URL}/uploads/${intent.uploadId}/chunks`, {
           method: "PUT",
           credentials: "include",
-          headers: { "Content-Range": `bytes ${start}-${end - 1}/${file.size}`, "Content-Type": "application/octet-stream" },
+          headers: {
+            "Content-Range": `bytes ${start}-${end - 1}/${file.size}`,
+            "Content-Type": "application/octet-stream",
+            Accept: "application/json",
+            ...(readCsrfToken() ? { "X-CSRF-Token": readCsrfToken()! } : {}),
+          },
           body: file.slice(start, end),
         });
         if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => ({ code: "DEPENDENCY_UNAVAILABLE", message: "Upload failed", requestId: "client", retryable: true })));

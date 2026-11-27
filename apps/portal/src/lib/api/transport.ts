@@ -7,7 +7,7 @@ import type { ApiErrorBody, ApiErrorCode } from "@/lib/types";
  */
 
 export const API_MODE: "mock" | "http" = process.env.NEXT_PUBLIC_API_MODE === "http" ? "http" : "mock";
-const BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/v1";
+export const BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/v1";
 
 export class ApiError extends Error {
   constructor(
@@ -46,7 +46,7 @@ function buildQuery(query?: RequestOptions["query"]): string {
   return s ? `?${s}` : "";
 }
 
-function readCsrfToken(): string | undefined {
+export function readCsrfToken(): string | undefined {
   if (typeof document === "undefined") return undefined;
   return document.cookie.split("; ").find((c) => c.startsWith("csrf_token="))?.split("=")[1];
 }

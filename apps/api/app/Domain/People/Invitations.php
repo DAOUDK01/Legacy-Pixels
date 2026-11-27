@@ -1,0 +1,190 @@
+<?php
+
+namespace App\Domain\People;
+
+use App\Models\Employee;
+use App\Models\Invitation;
+use App\Models\RoleAssignment;
+use App\Models\Team;
+use App\Models\TeamMembership;
+use App\Models\User;
+use App\Support\Api;
+use App\Support\Ctx;
+use App\Support\Tz;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
+use Throwable;
+
+/**
+ * Invitations (specification section 4): only to an approved organization and role; the link is
+ * single use and expires. Only the SHA-256 hash of the token is stored — the raw value exists only in
+ * the e-mail sent to the invitee.
+ *
+ * Creating an invitation prepares the INVITED account and (except for external auditors) an INVITED
+ * employee placeholder, so the first identity-provider sign-in can link by subject and activate it.
+ */
+final class Invitations
+{
+    /** External auditors get read-only access for a defined period; this is the default length. */
+    public const AUDITOR_DEFAULT_DAYS = 30;
+
+    public static function hash(string $token): string
+    {
+        return hash('sha256', $token);
+    }
+
+    /** Pending invitations past their expiry become EXPIRED (also done by the scheduled prune). */
+    public static function expireStale(): int
+    {
+        return Invitation::query()->where('status', 'PENDING')->where('expires_at', '<', now())->update(['status' => 'EXPIRED']);
+    }
+
+    /**
+     * Must run inside a transaction.
+     *
+     * @return array{0:Invitation,1:string} the invitation and the raw single-use token (never stored)
+     */
+    public static function create(string $email, string $role, ?Team $team, ?string $auditorValidTo = null): array
+    {
+        $user = User::query()->where('email', $email)->lockForUpdate()->first();
+        if ($user === null) {
+            $user = User::query()->create(['email' => $email, 'display_name' => self::nameFromEmail($email), 'status' => 'INVITED', 'mfa_enrolled' => false]);
+        }
+
+        // External auditors have no employee record; everyone else gets an INVITED placeholder.
+        $employee = Employee::query()->where('user_id', $user->id)->lockForUpdate()->first();
+        if ($role !== 'AUDITOR') {
+            if ($employee === null) {
+                $employee = Employee::query()->create([
+                    'user_id' => $user->id,
+                    'employee_code' => self::nextEmployeeCode(),
+                    'display_name' => $user->display_name ?? self::nameFromEmail($email),
+                    'title' => '',
+                    'team_id' => $team?->id,
+                    'manager_id' => $team?->manager_employee_id,
+                    'work_email' => $email,
+                    'start_date' => Tz::today(),
+                    'employment_status' => 'INVITED',
+                    'timezone' => Ctx::timezone(),
+                ]);
+                if ($team !== null) {
+                    TeamMembership::query()->create(['team_id' => $team->id, 'employee_id' => $employee->id, 'effective_from' => now()->toDateString()]);
+                }
+            } elseif ($team !== null && $employee->team_id !== $team->id) {
+                $employee->team_id = $team->id;
+                $employee->manager_id = $team->manager_employee_id !== $employee->id ? $team->manager_employee_id : $employee->manager_id;
+                $employee->version = (int) $employee->version + 1;
+                $employee->save();
+                Teams::moveEmployee($employee, $team->id);
+            }
+        }
+
+        // The approved role: replaces whatever an earlier (revoked or expired) invitation prepared.
+        AccessControl::endRoleAssignments($user->id);
+        $today = now()->toDateString();
+        $roles = $role === 'AUDITOR' || $role === 'EMPLOYEE' ? [$role] : [$role, 'EMPLOYEE'];
+        foreach ($roles as $r) {
+            $scope = AccessControl::defaultScope($r);
+            RoleAssignment::query()->create([
+                'user_id' => $user->id,
+                'role' => $r,
+                'scope_type' => $scope,
+                'scope_id' => $scope === 'team' ? $team?->id : null,
+                'valid_from' => $today,
+                'valid_to' => $r === 'AUDITOR' ? ($auditorValidTo ?? now()->addDays(self::AUDITOR_DEFAULT_DAYS)->toDateString()) : null,
+                'approved_by' => Ctx::userId(),
+            ]);
+        }
+
+        $token = Str::random(64);
+        $invitation = Invitation::query()->create([
+            'email' => $email,
+            'role' => $role,
+            'team_id' => $team?->id,
+            'employee_id' => $employee?->id,
+            'token_hash' => self::hash($token),
+            'expires_at' => now()->addDays((int) config('portal.invitation_days', 7)),
+            'status' => 'PENDING',
+            'created_by' => Ctx::userId(),
+        ]);
+
+        // Sent only once the invitation is committed; the token never touches the queue or the logs.
+        $expiresAt = $invitation->expires_at;
+        DB::afterCommit(static function () use ($email, $token, $expiresAt): void {
+            try {
+                Mail::to($email)->send(new InvitationMail($token, $expiresAt));
+            } catch (Throwable $e) {
+                Log::warning('invitation.mail_failed', ['error' => class_basename($e)]);
+            }
+        });
+
+        return [$invitation, $token];
+    }
+
+    /** Must run inside a transaction with the invitation locked. */
+    public static function revoke(Invitation $invitation): Invitation
+    {
+        if ($invitation->status === 'PENDING' && $invitation->expires_at->isPast()) {
+            $invitation->forceFill(['status' => 'EXPIRED'])->save();
+        }
+        if ($invitation->status !== 'PENDING') {
+            Api::invalidTransition('Only pending invitations can be revoked.');
+        }
+        $invitation->forceFill(['status' => 'REVOKED'])->save();
+
+        // The prepared account never became active: withdraw the role that was approved for it.
+        $user = User::query()->where('email', $invitation->email)->where('status', 'INVITED')->first();
+        if ($user !== null) {
+            AccessControl::endRoleAssignments($user->id);
+        }
+
+        return $invitation;
+    }
+
+    /**
+     * Redeem an invitation link. Unknown, expired, revoked and already used tokens all fail the same
+     * way; a valid token is consumed (single use) and activates the prepared account.
+     */
+    public static function consume(string $token): Invitation
+    {
+        return DB::transaction(function () use ($token): Invitation {
+            $invitation = Invitation::query()->withoutGlobalScopes()->where('token_hash', self::hash($token))->lockForUpdate()->first();
+            if ($invitation === null || $invitation->status !== 'PENDING' || $invitation->expires_at->isPast()) {
+                Api::invalidTransition('This invitation link is no longer valid.');
+            }
+            $invitation->forceFill(['status' => 'ACCEPTED', 'accepted_at' => now()])->save();
+            $user = User::query()->withoutGlobalScopes()->where('organization_id', $invitation->organization_id)
+                ->where('email', $invitation->email)->where('status', 'INVITED')->lockForUpdate()->first();
+            if ($user !== null) {
+                $user->forceFill(['status' => 'ACTIVE'])->save();
+                Employee::query()->withoutGlobalScopes()->where('user_id', $user->id)->where('employment_status', 'INVITED')->update(['employment_status' => 'ACTIVE']);
+            }
+
+            return $invitation;
+        });
+    }
+
+    /** "maryam.siddiqui@…" -> "Maryam Siddiqui"; HR corrects the display name later if needed. */
+    public static function nameFromEmail(string $email): string
+    {
+        $local = preg_replace('/\+.*$/', '', Str::before($email, '@'));
+        $name = trim((string) preg_replace('/[._\-]+/', ' ', (string) $local));
+
+        return $name === '' ? $email : Str::title($name);
+    }
+
+    /** Next free "LP-NNN" employee code; the unique index is the last line of defence under a race. */
+    public static function nextEmployeeCode(): string
+    {
+        $max = 0;
+        foreach (Employee::query()->pluck('employee_code') as $code) {
+            if (preg_match('/^LP-(\d+)$/', (string) $code, $m)) {
+                $max = max($max, (int) $m[1]);
+            }
+        }
+
+        return sprintf('LP-%03d', $max + 1);
+    }
+}

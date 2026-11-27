@@ -1,0 +1,106 @@
+# Legacy Pixels Workforce — local/staging stack (specification section 2):
+#   Browser -> portal (Next.js) -> api (Laravel) -> PostgreSQL
+#   api -> Redis -> worker / scheduler
+# Copy .env.docker.example to .env.docker, set the secrets, then:
+#   docker compose --env-file .env.docker up --build
+# PostgreSQL uses a named volume here; production should use persistent storage or a managed service.
+
+x-api: &api
+  build:
+    context: ./apps/api
+  env_file: .env.docker
+  environment:
+    DB_CONNECTION: pgsql
+    DB_HOST: postgres
+    DB_PORT: 5432
+    DB_DATABASE: legacy_pixels
+    DB_USERNAME: legacy_pixels
+    QUEUE_CONNECTION: redis
+    CACHE_STORE: redis
+    REDIS_HOST: redis
+    PORTAL_URL: http://localhost:3000
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  volumes:
+    - api-storage:/var/www/storage/app
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: legacy_pixels
+      POSTGRES_USER: legacy_pixels
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env.docker}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U legacy_pixels -d legacy_pixels"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # One-off: schema migrations and the role/permission catalogue.
+  migrate:
+    <<: *api
+    command: ["sh", "-c", "php artisan migrate --force && php artisan rbac:sync"]
+    restart: "no"
+
+  api:
+    <<: *api
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "8000:8000"
+
+  # Background work: notifications, scanning, media transfer, aggregation, exports, retention.
+  worker:
+    <<: *api
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: ["php", "artisan", "queue:work", "--tries=5", "--backoff=30", "--max-time=3600"]
+
+  # Outbox relay, attendance/score recomputation, tracking reconciliation, retention, pruning.
+  scheduler:
+    <<: *api
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: ["php", "artisan", "schedule:work"]
+
+  portal:
+    build:
+      context: ./apps/portal
+      args:
+        NEXT_PUBLIC_API_MODE: http
+        NEXT_PUBLIC_API_BASE_URL: /v1
+    environment:
+      API_PROXY_TARGET: http://api:8000
+    depends_on:
+      - api
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+
+volumes:
+  pg-data:
+  redis-data:
+  api-storage:

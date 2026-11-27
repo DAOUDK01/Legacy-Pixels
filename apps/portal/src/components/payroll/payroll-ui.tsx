@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Check, Fingerprint, ShieldCheck } from "lucide-react";
 import type { PayComponent, PayComponentCategory } from "@/lib/types";
 import { RUN_STEPS, type LineDetail, type RunDetail } from "@/lib/api/payroll";
-import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
+import { useApiMutation, useApiQuery, useMe } from "@/lib/api/hooks";
 import { api, ApiError, errorMessage } from "@/lib/api/transport";
 import { formatMoney } from "@/lib/calc/money";
 import { fmtDateTime, fmtMinutes } from "@/lib/time";
@@ -183,7 +183,10 @@ function ComponentForm({ lineId, runVersion, onDone }: { lineId: string; runVers
 /** Owner approval of the exact batch hash and totals, with fresh re-authentication (section 14, 24). */
 export function OwnerApprovalPanel({ detail }: { detail: RunDetail }) {
   const { run } = detail;
-  const [proof, setProof] = useState<{ proof: string; authTime: string } | null>(null);
+  const me = useMe();
+  const [proofState, setProof] = useState<{ proof: string; authTime: string } | null>(null);
+  // After returning from the identity provider the session itself carries the fresh auth time.
+  const proof = proofState ?? (me.data?.authTime ? { proof: "session", authTime: me.data.authTime } : null);
   const [reauthBusy, setReauthBusy] = useState(false);
   const [reauthErr, setReauthErr] = useState<string | null>(null);
   const [reason, setReason] = useState("");
@@ -196,7 +199,13 @@ export function OwnerApprovalPanel({ detail }: { detail: RunDetail }) {
     setReauthBusy(true);
     setReauthErr(null);
     try {
-      setProof(await api.post<{ proof: string; authTime: string }>("/auth/reauth", { confirm: true }));
+      const res = await api.post<{ proof?: string; authTime?: string; redirectUrl?: string }>("/auth/reauth", { confirm: true, next: window.location.pathname });
+      if (res.redirectUrl) {
+        // Real identity provider: re-authenticate there (prompt=login) and come back to this page.
+        window.location.href = res.redirectUrl;
+        return;
+      }
+      setProof({ proof: res.proof ?? "session", authTime: res.authTime ?? new Date().toISOString() });
     } catch (e) {
       setReauthErr(errorMessage(e));
     } finally {
