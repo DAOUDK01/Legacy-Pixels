@@ -6,7 +6,7 @@
  | The Laravel application lives outside the web root. Looked up, in order:
  |   1. next to this file in the repository (apps/portal/out -> apps/api)
  |   2. the cPanel Git checkout (~/repositories/legacy-pixels/apps/api), used when the built
- |      portal is copied into public_html/<subdomain> by .cpanel.yml
+ |      portal is copied into public_html/portal by .cpanel.yml
  */
 $candidates = [
     __DIR__.'/../../api/public/index.php',

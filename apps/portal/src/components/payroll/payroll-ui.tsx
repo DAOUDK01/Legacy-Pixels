@@ -5,7 +5,7 @@ import { Check, Fingerprint, ShieldCheck } from "lucide-react";
 import type { PayComponent, PayComponentCategory } from "@/lib/types";
 import { RUN_STEPS, type LineDetail, type RunDetail } from "@/lib/api/payroll";
 import { useApiMutation, useApiQuery, useMe } from "@/lib/api/hooks";
-import { api, ApiError, errorMessage } from "@/lib/api/transport";
+import { api, ApiError, appPath, errorMessage } from "@/lib/api/transport";
 import { formatMoney } from "@/lib/calc/money";
 import { fmtDateTime, fmtMinutes } from "@/lib/time";
 import {
@@ -199,7 +199,7 @@ export function OwnerApprovalPanel({ detail }: { detail: RunDetail }) {
     setReauthBusy(true);
     setReauthErr(null);
     try {
-      const res = await api.post<{ proof?: string; authTime?: string; redirectUrl?: string }>("/auth/reauth", { confirm: true, next: window.location.pathname });
+      const res = await api.post<{ proof?: string; authTime?: string; redirectUrl?: string }>("/auth/reauth", { confirm: true, next: appPath(window.location.pathname) });
       if (res.redirectUrl) {
         // Real identity provider: re-authenticate there (prompt=login) and come back to this page.
         window.location.href = res.redirectUrl;

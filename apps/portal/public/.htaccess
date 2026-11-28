@@ -1,11 +1,12 @@
 # Legacy Pixels Workforce Portal — Apache/cPanel hosting of the static export (`STATIC_EXPORT=1`).
-# The document root is apps/portal/out. /v1 is handed to the Laravel API next to it; everything
+# Served from public_html/portal as https://legacypixels.net/portal (built with PORTAL_BASE_PATH=/portal).
+# Patterns below are relative to this folder. /v1 is handed to the Laravel API; everything
 # else is a static file. Dynamic pages (/tasks/<id>/ ...) are served by their "_" placeholder page,
 # which reads the real id from the address bar.
 
 Options -Indexes
 DirectoryIndex index.html
-ErrorDocument 404 /404.html
+ErrorDocument 404 /portal/404.html
 
 <IfModule mod_headers.c>
   Header always set X-Content-Type-Options "nosniff"
@@ -25,6 +26,7 @@ ErrorDocument 404 /404.html
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
+  RewriteBase /portal/
 
   # HTTPS only.
   RewriteCond %{HTTPS} !=on
