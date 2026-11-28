@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
+import { appPath } from "@/lib/api/transport";
 
 /**
  * Placeholder used for dynamic segments in the static export (see generateStaticParams in the
@@ -20,7 +21,7 @@ export function useRouteParam(position: number): string {
   const [browserPath, setBrowserPath] = useState<string | null>(null);
 
   useEffect(() => {
-    setBrowserPath(window.location.pathname);
+    setBrowserPath(appPath(window.location.pathname));
   }, [pathname]);
 
   const fromRouter = segment(pathname, position);

@@ -49,8 +49,13 @@ const securityHeaders = [
  */
 const isStaticExport = process.env.STATIC_EXPORT === "1";
 
+/** Optional sub-folder the portal is served from, e.g. PORTAL_BASE_PATH=/portal (legacypixels.net/portal). */
+const basePath = (process.env.PORTAL_BASE_PATH ?? "").replace(/\/+$/, "");
+
 const nextConfig = {
   reactStrictMode: true,
+  ...(basePath ? { basePath } : {}),
+  env: { NEXT_PUBLIC_BASE_PATH: basePath },
   ...(isStaticExport ? { output: "export", trailingSlash: true, images: { unoptimized: true } } : {}),
   poweredByHeader: false,
   // This app is self-contained in apps/portal; don't infer the monorepo root from the root lockfile.

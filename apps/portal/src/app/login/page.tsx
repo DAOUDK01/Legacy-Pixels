@@ -4,7 +4,7 @@ import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Hexagon, KeyRound, Lock, RotateCcw, ShieldCheck } from "lucide-react";
-import { api, API_MODE, errorMessage } from "@/lib/api/transport";
+import { api, API_MODE, BASE_PATH, BASE_URL, errorMessage } from "@/lib/api/transport";
 import { useApiQuery } from "@/lib/api/hooks";
 import { Avatar, Badge, Button, Field, InlineError, Input, Notice } from "@/components/ui";
 import type { Persona } from "@/mock/handlers/identity";
@@ -114,14 +114,14 @@ function Login() {
               </Field>
               <Button type="submit" className="w-full" size="lg" loading={busy === "password"} disabled={!email.trim() || !password}>Sign in</Button>
               {methods.data.oidc && (
-                <a href={`${process.env.NEXT_PUBLIC_API_BASE_URL ?? "/v1"}/auth/oidc/start?next=${encodeURIComponent(next)}`} className="flex h-11 w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white text-sm font-medium text-slate-800 shadow-sm hover:bg-slate-50">
+                <a href={`${BASE_URL}/auth/oidc/start?next=${encodeURIComponent(next)}`} className="flex h-11 w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white text-sm font-medium text-slate-800 shadow-sm hover:bg-slate-50">
                   <KeyRound className="h-4 w-4" /> Continue with Google Workspace
                 </a>
               )}
             </form>
           ) : API_MODE === "http" && !devPersonas ? (
             personas.isLoading || methods.isLoading ? <Button className="mt-6" variant="ghost" loading>Loading</Button> :
-            <a href={`${process.env.NEXT_PUBLIC_API_BASE_URL ?? "/v1"}/auth/oidc/start?next=${encodeURIComponent(next)}`} className="mt-6 flex h-11 w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white text-sm font-medium text-slate-800 shadow-sm hover:bg-slate-50">
+            <a href={`${BASE_URL}/auth/oidc/start?next=${encodeURIComponent(next)}`} className="mt-6 flex h-11 w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white text-sm font-medium text-slate-800 shadow-sm hover:bg-slate-50">
               <KeyRound className="h-4 w-4" /> Continue with Google Workspace
             </a>
           ) : (
@@ -164,7 +164,7 @@ function Login() {
             </>
           )}
           <p className="mt-8 text-xs text-slate-500">
-            By signing in you acknowledge the <a className="underline" href="/privacy">workforce privacy notice</a>. Monitoring only happens during sessions you start in the desktop agent.
+            By signing in you acknowledge the <a className="underline" href={`${BASE_PATH}/privacy/`}>workforce privacy notice</a>. Monitoring only happens during sessions you start in the desktop agent.
           </p>
           {!personas.data && API_MODE === "mock" && <Button className="mt-4" variant="ghost" loading>Loading</Button>}
         </div>

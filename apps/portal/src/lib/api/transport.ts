@@ -7,7 +7,14 @@ import type { ApiErrorBody, ApiErrorCode } from "@/lib/types";
  */
 
 export const API_MODE: "mock" | "http" = process.env.NEXT_PUBLIC_API_MODE === "http" ? "http" : "mock";
-export const BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/v1";
+/** Sub-folder the portal is served from ("" at the domain root, "/portal" on legacypixels.net/portal). */
+export const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+export const BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? `${BASE_PATH}/v1`;
+
+/** Browser path without the base path, i.e. the path the Next.js router uses. */
+export function appPath(browserPath: string): string {
+  return BASE_PATH && (browserPath === BASE_PATH || browserPath.startsWith(BASE_PATH + "/")) ? browserPath.slice(BASE_PATH.length) || "/" : browserPath;
+}
 
 export class ApiError extends Error {
   constructor(
