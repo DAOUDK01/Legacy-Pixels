@@ -35,6 +35,26 @@ final class Invitations
         return hash('sha256', $token);
     }
 
+    /** The invitation link (e-mailed, and shown once to the inviter so it can be shared another way). */
+    public static function link(string $token): string
+    {
+        return rtrim((string) config('portal.portal_url'), '/').'/login/?invite='.urlencode($token);
+    }
+
+    /**
+     * The still-redeemable invitation for a raw token, without consuming it. Unknown, expired, revoked
+     * and used tokens all fail the same way.
+     */
+    public static function findRedeemable(string $token): Invitation
+    {
+        $invitation = $token === '' ? null : Invitation::query()->withoutGlobalScopes()->where('token_hash', self::hash($token))->first();
+        if ($invitation === null || $invitation->status !== 'PENDING' || $invitation->expires_at->isPast()) {
+            Api::invalidTransition('This invitation link is no longer valid.');
+        }
+
+        return $invitation;
+    }
+
     /** Pending invitations past their expiry become EXPIRED (also done by the scheduled prune). */
     public static function expireStale(): int
     {

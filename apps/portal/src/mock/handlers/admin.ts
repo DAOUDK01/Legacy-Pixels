@@ -410,7 +410,9 @@ export const adminRoutes = [
     const inv: T.Invitation = { id: uuid(), email: email.toLowerCase(), role, teamId, expiresAt: new Date(Date.now() + 7 * 86400_000).toISOString(), status: "PENDING", createdAt: nowIso() };
     req.db.invitations.unshift(inv);
     audit(req, "invitation.create", "Invitation", inv.id, { after: { email: inv.email, role } });
-    return inv;
+    // Demo only: the link is illustrative (the simulated identity provider is used to sign in).
+    const origin = typeof window === "undefined" ? "" : window.location.origin;
+    return { ...inv, inviteUrl: `${origin}${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/login/?invite=demo-${inv.id}` };
   }),
   route("POST", "/invitations/:id/revoke", (req) => {
     requirePerm(req.me, "user.invite");
