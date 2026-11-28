@@ -9,12 +9,20 @@ DirectoryIndex index.html
 ErrorDocument 404 /portal/404.html
 
 <IfModule mod_headers.c>
+  # "set" (not only "always set") so these replace the headers inherited from the main site's
+  # public_html/.htaccess instead of being sent alongside them.
   Header always set X-Content-Type-Options "nosniff"
+  Header set X-Content-Type-Options "nosniff"
   Header always set X-Frame-Options "DENY"
+  Header set X-Frame-Options "DENY"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header set Referrer-Policy "strict-origin-when-cross-origin"
   Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+  Header set Permissions-Policy "camera=(), microphone=(), geolocation=()"
   Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains"
+  Header set Strict-Transport-Security "max-age=63072000; includeSubDomains"
   Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' blob:; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests"
+  Header set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' blob:; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests"
   # Hashed build assets never change; pages always revalidate.
   <FilesMatch "\.(js|css|woff2?)$">
     Header set Cache-Control "public, max-age=31536000, immutable"
@@ -72,7 +80,8 @@ ErrorDocument 404 /portal/404.html
 
 # php -- BEGIN cPanel-generated handler, do not edit
 # Set the “ea-php83” package as the default “PHP” programming language.
-<IfModule mime_module>
-  AddHandler application/x-httpd-ea-php83 .php .php8 .phtml
-</IfModule>
+# (SetHandler, not AddHandler: the main domain runs PHP 8.2 under PHP-FPM; Laravel needs 8.3.)
+<FilesMatch "\.(php|php8|phtml)$">
+  SetHandler application/x-httpd-ea-php83
+</FilesMatch>
 # php -- END cPanel-generated handler, do not edit
