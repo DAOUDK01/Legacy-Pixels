@@ -43,22 +43,32 @@ const securityHeaders = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
 ];
 
+/**
+ * STATIC_EXPORT=1 builds plain files for Apache/cPanel hosting (no Node.js server): `out/`.
+ * Security headers and the /v1 proxy are then provided by public/.htaccess instead.
+ */
+const isStaticExport = process.env.STATIC_EXPORT === "1";
+
 const nextConfig = {
   reactStrictMode: true,
+  ...(isStaticExport ? { output: "export", trailingSlash: true, images: { unoptimized: true } } : {}),
   poweredByHeader: false,
   // This app is self-contained in apps/portal; don't infer the monorepo root from the root lockfile.
   outputFileTracingRoot: dirname(fileURLToPath(import.meta.url)),
-  async headers() {
+  ...(isStaticExport ? {} : { headers, rewrites }),
+};
+
+async function headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
-  },
+}
+
   /**
    * Browser -> Next.js -> API (specification section 2). When API_PROXY_TARGET is set, /v1 is proxied
    * to the Laravel API so the session cookie stays first-party and no CORS is needed.
    */
-  async rewrites() {
+async function rewrites() {
     const target = (process.env.API_PROXY_TARGET ?? "").replace(/\/$/, "");
     return target ? [{ source: "/v1/:path*", destination: `${target}/v1/:path*` }] : [];
-  },
-};
+}
 
 export default nextConfig;

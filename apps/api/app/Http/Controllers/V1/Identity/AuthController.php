@@ -17,6 +17,8 @@ use App\Support\Sessions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -32,6 +34,16 @@ use Throwable;
 class AuthController extends Controller
 {
     private const OIDC_STATE_COOKIE = 'lp_oidc_state';
+
+    /** Which sign-in methods this deployment offers (the login page adapts to it). */
+    public function methods(): JsonResponse
+    {
+        return response()->json([
+            'devLogin' => (bool) config('portal.dev_login'),
+            'passwordLogin' => (bool) config('portal.password_login'),
+            'oidc' => Oidc::configured(),
+        ]);
+    }
 
     /* ------------------------------------------------------------ development sign-in */
 
@@ -70,6 +82,69 @@ class AuthController extends Controller
         }
 
         return $this->establishSession($user, $request);
+    }
+
+    /* ------------------------------------------------------------ email + password */
+
+    /** Email + password sign-in (only when enabled and the account has a password set). */
+    public function passwordLogin(Request $request): JsonResponse
+    {
+        if (! config('portal.password_login')) {
+            Api::notFound();
+        }
+        $data = Api::input($request, ['email' => 'required|string|max:255', 'password' => 'required|string|max:200']);
+        $email = Str::lower(trim($data['email']));
+        $invalid = fn () => Api::fail(401, 'AUTH_REQUIRED', 'Email or password is incorrect.');
+
+        $user = User::query()->withoutGlobalScopes()->where('email', $email)->first();
+        if ($user === null || empty($user->password)) {
+            // Same work as a real check so the response time does not reveal which emails exist.
+            Hash::make($data['password']);
+            $invalid();
+        }
+
+        Ctx::setOrganization($user->organization_id);
+        if ($user->locked_until !== null && Carbon::parse($user->locked_until)->isFuture()) {
+            Audit::log('auth.login', 'Session', $user->id, ['result' => 'DENIED', 'reason' => 'Temporarily locked', 'actorType' => 'USER', 'actorId' => $user->id, 'actorLabel' => $user->email]);
+            Api::fail(429, 'RATE_LIMITED', 'Too many failed attempts. Try again in a few minutes.', ['retryable' => true]);
+        }
+
+        if (! Hash::check($data['password'], (string) $user->password)) {
+            $lock = config('portal.password_lockout');
+            $failed = (int) $user->failed_logins + 1;
+            $user->forceFill([
+                'failed_logins' => $failed >= $lock['attempts'] ? 0 : $failed,
+                'locked_until' => $failed >= $lock['attempts'] ? now()->addMinutes($lock['minutes']) : null,
+            ])->save();
+            Audit::log('auth.login', 'Session', $user->id, ['result' => 'DENIED', 'reason' => 'Wrong password', 'actorType' => 'USER', 'actorId' => $user->id, 'actorLabel' => $user->email]);
+            $invalid();
+        }
+
+        if (Hash::needsRehash((string) $user->password)) {
+            $user->password = Hash::make($data['password']);
+        }
+        $user->forceFill(['failed_logins' => 0, 'locked_until' => null])->save();
+
+        return $this->establishSession($user, $request);
+    }
+
+    /** Change your own password (requires the current one). */
+    public function changePassword(Request $request): JsonResponse
+    {
+        $data = Api::input($request, ['currentPassword' => 'required|string|max:200', 'newPassword' => 'required|string|min:12|max:200']);
+        $user = Ctx::user();
+        if (empty($user->password) || ! Hash::check($data['currentPassword'], (string) $user->password)) {
+            Api::validation(['currentPassword' => 'Current password is incorrect.']);
+        }
+        if (hash_equals($data['currentPassword'], $data['newPassword'])) {
+            Api::validation(['newPassword' => 'Choose a password different from the current one.']);
+        }
+        $user->forceFill(['password' => Hash::make($data['newPassword']), 'password_changed_at' => now()])->save();
+        // Sign out every other session of this user.
+        \App\Models\AuthSession::query()->where('user_id', $user->id)->where('id', '!=', Ctx::get()->session->id)->whereNull('revoked_at')->update(['revoked_at' => now()]);
+        Audit::log('auth.password.change', 'User', $user->id);
+
+        return response()->json(['ok' => true]);
     }
 
     /* ------------------------------------------------------------ OpenID Connect */

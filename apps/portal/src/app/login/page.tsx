@@ -6,7 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Hexagon, KeyRound, Lock, RotateCcw, ShieldCheck } from "lucide-react";
 import { api, API_MODE, errorMessage } from "@/lib/api/transport";
 import { useApiQuery } from "@/lib/api/hooks";
-import { Avatar, Badge, Button, InlineError, Notice } from "@/components/ui";
+import { Avatar, Badge, Button, Field, InlineError, Input, Notice } from "@/components/ui";
 import type { Persona } from "@/mock/handlers/identity";
 
 export default function LoginPage() {
@@ -39,6 +39,23 @@ function Login() {
   // (never in production), in which case this request simply fails and the identity provider is used.
   const personas = useApiQuery<Persona[]>("/auth/personas", undefined, { retry: false });
   const devPersonas = Array.isArray(personas.data) && personas.data.length > 0;
+  const methods = useApiQuery<{ devLogin: boolean; passwordLogin: boolean; oidc: boolean }>(API_MODE === "http" ? "/auth/methods" : null, undefined, { retry: false });
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+
+  const passwordSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy("password");
+    setError(null);
+    try {
+      await api.post("/auth/password-login", { email: email.trim(), password });
+      qc.clear();
+      router.replace(next);
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(null);
+    }
+  };
   const oidcError = params.get("error");
   const next = params.get("next") && params.get("next")!.startsWith("/") ? params.get("next")! : "/";
   const reason = params.get("reason");
@@ -80,15 +97,30 @@ function Login() {
             <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-600 text-white"><Hexagon className="h-5 w-5" /></span>
           </div>
           <h2 className="text-2xl font-semibold text-slate-900 dark:text-white">Sign in</h2>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Use your Legacy Pixels Google Workspace account.</p>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{methods.data?.passwordLogin && !methods.data.oidc ? "Use your Legacy Pixels portal account." : "Use your Legacy Pixels Google Workspace account."}</p>
 
           {reason === "idle" && <div className="mt-4"><Notice tone="amber">You were signed out after 30 minutes of inactivity.</Notice></div>}
           {error && <div className="mt-4"><InlineError message={error} /></div>}
 
           {oidcError && <div className="mt-4"><InlineError message={OIDC_ERRORS[oidcError] ?? "Sign-in could not be completed. Please try again."} /></div>}
 
-          {API_MODE === "http" && !devPersonas ? (
-            personas.isLoading ? <Button className="mt-6" variant="ghost" loading>Loading</Button> :
+          {API_MODE === "http" && methods.data?.passwordLogin && !devPersonas ? (
+            <form onSubmit={passwordSignIn} className="mt-6 space-y-4" noValidate>
+              <Field label="Email" htmlFor="login-email" required>
+                <Input id="login-email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
+              </Field>
+              <Field label="Password" htmlFor="login-password" required>
+                <Input id="login-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+              </Field>
+              <Button type="submit" className="w-full" size="lg" loading={busy === "password"} disabled={!email.trim() || !password}>Sign in</Button>
+              {methods.data.oidc && (
+                <a href={`${process.env.NEXT_PUBLIC_API_BASE_URL ?? "/v1"}/auth/oidc/start?next=${encodeURIComponent(next)}`} className="flex h-11 w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white text-sm font-medium text-slate-800 shadow-sm hover:bg-slate-50">
+                  <KeyRound className="h-4 w-4" /> Continue with Google Workspace
+                </a>
+              )}
+            </form>
+          ) : API_MODE === "http" && !devPersonas ? (
+            personas.isLoading || methods.isLoading ? <Button className="mt-6" variant="ghost" loading>Loading</Button> :
             <a href={`${process.env.NEXT_PUBLIC_API_BASE_URL ?? "/v1"}/auth/oidc/start?next=${encodeURIComponent(next)}`} className="mt-6 flex h-11 w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white text-sm font-medium text-slate-800 shadow-sm hover:bg-slate-50">
               <KeyRound className="h-4 w-4" /> Continue with Google Workspace
             </a>

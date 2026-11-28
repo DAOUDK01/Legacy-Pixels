@@ -12,7 +12,10 @@ class User extends BaseModel
 
     protected $table = 'users';
 
-    protected array $apiHidden = ['provider_issuer', 'provider_subject', 'organization_id', 'created_at', 'updated_at'];
+    /** Never include credential material in arrays/JSON (audit payloads, debugging). */
+    protected $hidden = ['password'];
+
+    protected array $apiHidden = ['provider_issuer', 'provider_subject', 'password', 'password_changed_at', 'failed_logins', 'locked_until', 'organization_id', 'created_at', 'updated_at'];
 
     protected function casts(): array
     {

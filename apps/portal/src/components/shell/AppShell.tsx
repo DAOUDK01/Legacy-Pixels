@@ -330,6 +330,9 @@ function UserMenu({ me }: { me: Me }) {
               <UserRound className="h-4 w-4 text-slate-400" /> My profile
             </Link>
           )}
+          <Link role="menuitem" href="/account" onClick={() => setOpen(false)} className="flex items-center gap-2 px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-800">
+            <ShieldCheck className="h-4 w-4 text-slate-400" /> Account &amp; password
+          </Link>
           <Link role="menuitem" href="/notifications" onClick={() => setOpen(false)} className="flex items-center gap-2 px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-800">
             <Bell className="h-4 w-4 text-slate-400" /> Notifications
           </Link>

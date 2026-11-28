@@ -22,6 +22,17 @@ return [
      */
     'dev_login' => $env !== 'production' && filter_var(env('PORTAL_DEV_LOGIN', in_array($env, ['local', 'testing'], true)), FILTER_VALIDATE_BOOL),
 
+    /*
+     | Email + password sign-in for accounts that have a password set (e.g. a hosting environment
+     | without an identity provider). OIDC remains the recommended production sign-in.
+     */
+    'password_login' => filter_var(env('PORTAL_PASSWORD_LOGIN', false), FILTER_VALIDATE_BOOL),
+    'password_lockout' => ['attempts' => 5, 'minutes' => 15],
+
+    // Allows `php artisan portal:seed-demo` to load the fictional demo organization even when
+    // APP_ENV=production (for a demo deployment). Never enable on a real production system.
+    'allow_demo_seed' => filter_var(env('PORTAL_ALLOW_DEMO_SEED', false), FILTER_VALIDATE_BOOL),
+
     'session' => [
         'cookie' => 'lp_session',
         'csrf_cookie' => 'csrf_token',

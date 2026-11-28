@@ -49,6 +49,7 @@ abstract class BaseModel extends Model
     protected function baseApi(): array
     {
         $row = $this->attributesToArray();
+        unset($row['uniq_marker']); // MySQL/MariaDB-only generated column (see database/PartialUnique.php)
         foreach ($this->apiHidden as $hidden) {
             unset($row[$hidden]);
         }

@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\Schema;
  * (specification sections 10–12, 22). No keystrokes, clipboard, message text, audio or webcam data
  * is ever stored; URLs are reduced to a domain. Image bytes never live in PostgreSQL or Redis.
  */
+require_once __DIR__.'/../PartialUnique.php';
+
 return new class extends Migration
 {
     public function up(): void
@@ -73,7 +75,7 @@ return new class extends Migration
             $t->foreign('device_id')->references('id')->on('devices')->restrictOnDelete();
         });
         // One accepted (not ended) session per employee; a takeover explicitly closes the prior one.
-        DB::statement('CREATE UNIQUE INDEX tracking_sessions_one_open ON tracking_sessions (employee_id) WHERE ended_at IS NULL');
+        PartialUnique::create('tracking_sessions', 'tracking_sessions_one_open', ['employee_id'], 'ended_at IS NULL');
 
         // High volume: partition by event month in PostgreSQL after pilot sizing (section 20).
         Schema::create('activity_events', function (Blueprint $t) {

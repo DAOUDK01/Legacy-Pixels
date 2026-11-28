@@ -48,7 +48,7 @@ class DemoSeeder extends Seeder
 
     public function run(): void
     {
-        if (app()->environment('production')) {
+        if (app()->environment('production') && ! config('portal.allow_demo_seed')) {
             $this->command?->error('The demo seeder must not run in production.');
 
             return;

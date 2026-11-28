@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\Schema;
  * Assets, policies, notifications, audit and platform tables
  * (specification sections 15, 16, 19, 22, 23).
  */
+require_once __DIR__.'/../PartialUnique.php';
+
 return new class extends Migration
 {
     public function up(): void
@@ -46,7 +48,7 @@ return new class extends Migration
             $t->foreign('employee_id')->references('id')->on('employees')->restrictOnDelete();
         });
         // An asset cannot have two active custodians.
-        DB::statement('CREATE UNIQUE INDEX asset_assignments_one_active ON asset_assignments (asset_id) WHERE returned_at IS NULL');
+        PartialUnique::create('asset_assignments', 'asset_assignments_one_active', ['asset_id'], 'returned_at IS NULL');
 
         Schema::create('asset_events', function (Blueprint $t) {
             $t->uuid('id')->primary();

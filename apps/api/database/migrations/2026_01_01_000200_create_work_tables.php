@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\Schema;
  * (specification sections 5–7, 17–18, 21–22). History tables are append-only; approved work,
  * credits and decisions are never deleted (restrict on delete).
  */
+require_once __DIR__.'/../PartialUnique.php';
+
 return new class extends Migration
 {
     public function up(): void
@@ -287,7 +289,7 @@ return new class extends Migration
             $t->foreign('submission_id')->references('id')->on('submissions')->restrictOnDelete();
         });
         // Output is credited once per task baseline: at most one active (non-reversed) credit.
-        DB::statement('CREATE UNIQUE INDEX approval_credits_one_active ON approval_credits (task_id, baseline_version) WHERE reversed_at IS NULL AND reversal_of IS NULL');
+        PartialUnique::create('approval_credits', 'approval_credits_one_active', ['task_id', 'baseline_version'], 'reversed_at IS NULL AND reversal_of IS NULL');
 
         Schema::create('work_logs', function (Blueprint $t) {
             $t->uuid('id')->primary();

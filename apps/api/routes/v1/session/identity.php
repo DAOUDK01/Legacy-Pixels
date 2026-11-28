@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::post('/auth/logout', [AuthController::class, 'logout']);
 Route::post('/auth/reauth', [AuthController::class, 'reauth']);
+Route::post('/auth/password', [AuthController::class, 'changePassword']);
 
 Route::get('/me', [MeController::class, 'me']);
 Route::get('/me/permissions', [MeController::class, 'permissions']);
