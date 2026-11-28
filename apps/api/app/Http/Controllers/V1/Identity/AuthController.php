@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\V1\Identity;
 
+use App\Domain\People\Invitations;
 use App\Http\Controllers\Controller;
 use App\Models\Employee;
 use App\Models\Invitation;
@@ -126,6 +127,57 @@ class AuthController extends Controller
         $user->forceFill(['failed_logins' => 0, 'locked_until' => null])->save();
 
         return $this->establishSession($user, $request);
+    }
+
+    /** What an invitation link is for (email and role), so the invitee can confirm before choosing a password. */
+    public function invitation(Request $request): JsonResponse
+    {
+        if (! config('portal.password_login')) {
+            Api::notFound();
+        }
+        $invitation = Invitations::findRedeemable((string) $request->query('token', ''));
+
+        return response()->json([
+            'email' => $invitation->email,
+            'role' => $invitation->role,
+            'displayName' => Invitations::nameFromEmail($invitation->email),
+            'expiresAt' => Api::ts($invitation->expires_at),
+        ]);
+    }
+
+    /** Redeem an invitation link: consume it (single use), set the password and sign in. */
+    public function acceptInvitation(Request $request): JsonResponse
+    {
+        if (! config('portal.password_login')) {
+            Api::notFound();
+        }
+        $data = Api::input($request, [
+            'token' => 'required|string|max:200',
+            'password' => 'required|string|min:12|max:200',
+            'displayName' => 'nullable|string|max:120',
+        ]);
+        $pending = Invitations::findRedeemable($data['token']);
+        Ctx::setOrganization($pending->organization_id);
+
+        $user = DB::transaction(function () use ($data, $pending): User {
+            $invitation = Invitations::consume($data['token']);
+            $user = User::query()->withoutGlobalScopes()->where('organization_id', $invitation->organization_id)
+                ->where('email', $invitation->email)->lockForUpdate()->first();
+            if ($user === null || $user->status !== 'ACTIVE') {
+                Api::invalidTransition('This invitation link is no longer valid.');
+            }
+            $name = trim((string) ($data['displayName'] ?? ''));
+            $user->forceFill(['password' => Hash::make($data['password']), 'password_changed_at' => now(), 'failed_logins' => 0, 'locked_until' => null]
+                + ($name !== '' ? ['display_name' => $name] : []))->save();
+            if ($name !== '') {
+                Employee::query()->withoutGlobalScopes()->where('user_id', $user->id)->update(['display_name' => $name]);
+            }
+            Audit::log('invitation.accept', 'Invitation', $pending->id, ['actorType' => 'USER', 'actorId' => $user->id, 'actorLabel' => $user->email]);
+
+            return $user;
+        });
+
+        return $this->establishSession($user->refresh(), $request);
     }
 
     /** Change your own password (requires the current one). */

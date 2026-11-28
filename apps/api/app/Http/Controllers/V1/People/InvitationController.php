@@ -51,7 +51,8 @@ class InvitationController extends Controller
         $teamId = (string) ($data['teamId'] ?? '');
         $validTo = $data['validTo'] ?? null;
 
-        $invitation = DB::transaction(function () use ($email, $role, $teamId, $validTo): Invitation {
+        $token = '';
+        $invitation = DB::transaction(function () use ($email, $role, $teamId, $validTo, &$token): Invitation {
             Invitations::expireStale();
             $errors = [];
             if ($email === '' || ! preg_match('/^[^@\s]+@[^@\s]+\.[^@\s]+$/', $email)) {
@@ -78,13 +79,14 @@ class InvitationController extends Controller
                 Api::forbidden('Only the owner can invite privileged roles.');
             }
 
-            [$invitation] = Invitations::create($email, $role, $team, $role === 'AUDITOR' ? $validTo : null);
+            [$invitation, $token] = Invitations::create($email, $role, $team, $role === 'AUDITOR' ? $validTo : null);
             Audit::log('invitation.create', 'Invitation', $invitation->id, ['after' => ['email' => $email, 'role' => $role, 'teamId' => $team?->id]]);
 
             return $invitation;
         });
 
-        return response()->json($invitation->refresh()->toApi());
+        // The link is returned once, to the inviter, so it can be shared when e-mail is not available.
+        return response()->json($invitation->refresh()->toApi() + ['inviteUrl' => Invitations::link($token)]);
     }
 
     public function revoke(Request $request, string $id): JsonResponse

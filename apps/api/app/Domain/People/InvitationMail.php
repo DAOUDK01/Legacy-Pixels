@@ -15,7 +15,7 @@ class InvitationMail extends Mailable
 
     public function link(): string
     {
-        return rtrim((string) config('portal.portal_url'), '/').'/login?invite='.urlencode($this->token);
+        return Invitations::link($this->token);
     }
 
     public function build(): self
@@ -25,7 +25,7 @@ class InvitationMail extends Mailable
         return $this->subject('[Legacy Pixels] You are invited to the Workforce Portal')
             ->html(
                 '<p>You have been invited to the Legacy Pixels Workforce Portal.</p>'
-                .'<p>Sign in with your work account to accept: <a href="'.e($url).'">'.e($url).'</a></p>'
+                .'<p>Open this link to accept and set up your sign-in: <a href="'.e($url).'">'.e($url).'</a></p>'
                 .'<p style="color:#64748b;font-size:12px">This link can be used once and expires on '
                 .e($this->expiresAt->copy()->utc()->format('j M Y H:i')).' UTC.</p>'
             );
