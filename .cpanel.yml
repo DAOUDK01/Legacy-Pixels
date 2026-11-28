@@ -1,0 +1,9 @@
+# cPanel Git deployment (Git Version Control -> "Deploy HEAD Commit").
+# The repository stays private in ~/repositories/legacy-pixels; only the built portal is copied
+# into the subdomain's document root. The Laravel API runs from the repository (see api.php).
+---
+deployment:
+  tasks:
+    - export DOCROOT=/home/legacypixels/public_html/portal.legacypixels.net
+    - /bin/mkdir -p $DOCROOT
+    - /bin/cp -a apps/portal/out/. $DOCROOT/
