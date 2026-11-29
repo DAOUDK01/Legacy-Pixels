@@ -78,3 +78,11 @@ Schedule::command('portal:prune')->hourly();
 foreach (glob(__DIR__.'/schedules/*.php') ?: [] as $file) {
     require $file;
 }
+
+Artisan::command('portal:mail-test {to : Address to send the test message to}', function (string $to) {
+    \Illuminate\Support\Facades\Mail::html(
+        '<p>This is a test message from the Legacy Pixels Workforce Portal.</p><p>If you can read this, e-mail delivery works.</p>',
+        fn ($m) => $m->to($to)->subject('[Legacy Pixels] Test e-mail')
+    );
+    $this->info('Sent with the "'.config('mail.default').'" mailer from '.config('mail.from.address').'.');
+})->purpose('Send a test e-mail to check the mail settings');
