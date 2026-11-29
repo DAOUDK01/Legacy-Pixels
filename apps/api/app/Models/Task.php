@@ -3,11 +3,12 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToOrganization;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 /** Task with one accountable assignee. State changes go through validated transitions only. */
 class Task extends BaseModel
 {
-    use BelongsToOrganization;
+    use BelongsToOrganization, SoftDeletes;
 
     protected $table = 'tasks';
 

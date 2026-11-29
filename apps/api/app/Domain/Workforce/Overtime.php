@@ -59,7 +59,7 @@ final class Overtime
     public function row(OvertimeRequest $request, array $names = [], ?array $taskTitles = null): array
     {
         $title = $request->task_id === null ? null
-            : ($taskTitles !== null ? ($taskTitles[$request->task_id] ?? null) : Task::query()->whereKey($request->task_id)->value('title'));
+            : ($taskTitles !== null ? ($taskTitles[$request->task_id] ?? null) : Task::withTrashed()->whereKey($request->task_id)->value('title'));
 
         return $request->toApi() + array_filter([
             'employeeName' => $names[$request->employee_id] ?? Access::name($request->employee_id),

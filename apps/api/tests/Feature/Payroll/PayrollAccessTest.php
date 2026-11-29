@@ -100,7 +100,7 @@ class PayrollAccessTest extends PayrollTestCase
         $this->assertTrue($this->audited('payroll.run.read', $run));
 
         $owner = $this->as('ayesha')->getApi("/payroll-runs/$run")->assertOk();
-        $owner->assertJsonPath('permissions', ['canPrepare' => false, 'canApprove' => true, 'canExport' => false, 'canReopen' => true, 'canDecideComponents' => true, 'isPreparer' => false]);
+        $owner->assertJsonPath('permissions', ['canPrepare' => true, 'canApprove' => true, 'canExport' => true, 'canReopen' => true, 'canDecideComponents' => true, 'isPreparer' => false]);
         $this->assertNotEmpty($owner->json('reauthValidUntil'));
     }
 

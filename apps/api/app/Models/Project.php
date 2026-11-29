@@ -3,11 +3,12 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToOrganization;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 /** Delivery project. A descriptive external reference is allowed; there is no CRM. */
 class Project extends BaseModel
 {
-    use BelongsToOrganization;
+    use BelongsToOrganization, SoftDeletes;
 
     protected $table = 'projects';
 

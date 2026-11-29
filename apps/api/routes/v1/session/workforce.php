@@ -19,8 +19,11 @@ Route::get('/attendance', [AttendanceController::class, 'index']);
 Route::get('/shifts', [ShiftController::class, 'index']);
 Route::post('/shifts', [ShiftController::class, 'store']);
 Route::patch('/shifts/{id}', [ShiftController::class, 'update']);
+Route::delete('/shifts/{id}', [ShiftController::class, 'destroy']);
 Route::get('/holidays', [ShiftController::class, 'holidays']);
 Route::post('/holidays', [ShiftController::class, 'storeHoliday']);
+Route::patch('/holidays/{id}', [ShiftController::class, 'updateHoliday']);
+Route::delete('/holidays/{id}', [ShiftController::class, 'destroyHoliday']);
 
 // Leave
 Route::get('/leave/balances', [LeaveController::class, 'balances']);

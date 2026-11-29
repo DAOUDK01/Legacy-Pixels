@@ -12,6 +12,8 @@ use Illuminate\Support\Facades\Route;
 // Policies (versioned per type; owner approval).
 Route::get('/policies', [PolicyController::class, 'index']);
 Route::post('/policies', [PolicyController::class, 'store']);
+Route::patch('/policies/{id}', [PolicyController::class, 'update']);
+Route::delete('/policies/{id}', [PolicyController::class, 'destroy']);
 Route::post('/policies/{id}/submit', [PolicyController::class, 'submit']);
 Route::post('/policies/{id}/approve', [PolicyController::class, 'approve']);
 

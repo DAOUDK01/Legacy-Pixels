@@ -305,7 +305,7 @@ final class ReportBuilder
         $tasks = $this->taskQuery()->whereNotIn('state', ['COMPLETED', 'CANCELLED'])
             ->when($this->f['status'] !== null, fn (Builder $q) => $q->where('state', $this->f['status']))
             ->orderBy('due_at')->orderBy('title')->orderBy('id')->get();
-        $codes = Project::query()->pluck('code', 'id');
+        $codes = Project::withTrashed()->pluck('code', 'id');
         $last = TaskEvent::query()->whereIn('task_id', $tasks->pluck('id'))->selectRaw('task_id, MAX(occurred_at) AS last_at')->groupBy('task_id')->toBase()->pluck('last_at', 'task_id');
 
         $rows = [];
@@ -494,7 +494,7 @@ final class ReportBuilder
         $tasks = Task::query()->whereIn('assignee_id', $active->pluck('id'))->whereIn('state', self::OPEN_WORK)
             ->when($this->f['project'] !== null, fn (Builder $q) => $q->where('project_id', $this->f['project']))
             ->get(['id', 'assignee_id', 'state', 'baseline_points', 'estimate_minutes', 'due_at'])->groupBy('assignee_id');
-        $teams = Team::query()->pluck('name', 'id');
+        $teams = Team::withTrashed()->pluck('name', 'id');
 
         $rows = [];
         foreach ($active as $employee) {

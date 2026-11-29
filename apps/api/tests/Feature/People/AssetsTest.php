@@ -51,7 +51,7 @@ class AssetsTest extends TestCase
         // A manager only sees their own equipment; the filter never widens the scope.
         $this->assertSame([], $this->as('hamza')->getApi('/assets?employeeId='.$this->emp('ali'))->assertOk()->json('items'));
         $this->assertSame([], $this->as('fatima')->getApi('/assets?employeeId='.$this->emp('ali'))->json('items'));
-        $this->as('ayesha')->getApi('/assets')->assertOk()->assertJsonCount(10, 'items')->assertJsonPath('items.0.canManage', false);
+        $this->as('ayesha')->getApi('/assets')->assertOk()->assertJsonCount(10, 'items')->assertJsonPath('items.0.canManage', true); // the owner holds every permission
         $this->assertApiError($this->as('nadia')->getApi('/assets'), 403, 'FORBIDDEN');
     }
 
@@ -71,7 +71,7 @@ class AssetsTest extends TestCase
     public function test_registering_an_asset(): void
     {
         $body = ['assetTag' => 'LP-LAP-005', 'serial' => 'C02XK9', 'type' => 'Laptop', 'model' => 'MacBook Air 13', 'condition' => 'NEW', 'referenceDate' => '2026-11-01'];
-        foreach (['ali', 'hamza', 'bilal', 'ayesha'] as $persona) {
+        foreach (['ali', 'hamza', 'bilal'] as $persona) {
             $this->assertApiError($this->as($persona)->postApi('/assets', $body), 403, 'FORBIDDEN');
         }
         $created = $this->as('sana')->postApi('/assets', $body)->assertOk()

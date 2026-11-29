@@ -55,7 +55,7 @@ class EvidenceController extends Controller
 
         return response()->json([
             'screenshot' => $shot->toApi(),
-            'employeeName' => Employee::query()->whereKey($shot->employee_id)->value('display_name') ?? 'Unknown',
+            'employeeName' => Employee::withTrashed()->whereKey($shot->employee_id)->value('display_name') ?? 'Unknown',
             'seed' => self::seed($shot->id),
         ]);
     }
@@ -76,7 +76,7 @@ class EvidenceController extends Controller
             }
             $shot->forceFill(['restricted' => true, 'restrict_request_reason' => $reason, 'restrict_requested_at' => now()])->save();
 
-            $name = Employee::query()->whereKey($shot->employee_id)->value('display_name') ?? 'An employee';
+            $name = Employee::withTrashed()->whereKey($shot->employee_id)->value('display_name') ?? 'An employee';
             Notifier::role('OWNER', 'SECURITY', 'Screenshot restriction requested', "$name asked to restrict a capture. Access is restricted pending review.", '/tracking/team', true);
             Audit::log('monitoring.evidence.restrict_request', 'Screenshot', $shot->id, ['reason' => mb_substr($reason, 0, 500)]);
 

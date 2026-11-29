@@ -83,7 +83,7 @@ final class RunState
 
         $lines = PayrollLine::query()->where('run_id', $run->id)->get();
         $employeeIds = $lines->pluck('employee_id')->all();
-        $employees = Employee::query()->whereIn('id', $employeeIds)->get()->keyBy('id');
+        $employees = Employee::withTrashed()->whereIn('id', $employeeIds)->get()->keyBy('id');
         $components = PayComponent::query()->whereIn('line_id', $lines->pluck('id'))->orderBy('created_at')->orderBy('id')->get()->groupBy('line_id');
         $profiles = CompensationProfile::query()->whereIn('employee_id', $employeeIds)
             ->whereDate('effective_from', '<=', $end)

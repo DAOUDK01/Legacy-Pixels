@@ -17,7 +17,7 @@ final class Lookup
     /** @return array<string,string> employee id => display name (current organization) */
     public static function employeeNames(): array
     {
-        return Employee::query()->pluck('display_name', 'id')->all();
+        return Employee::withTrashed()->pluck('display_name', 'id')->all();
     }
 
     /** SQL LIKE pattern for a case-insensitive "contains" (use with LOWER(col) LIKE ? ESCAPE '!'). */

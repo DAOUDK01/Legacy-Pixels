@@ -1,15 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CheckCircle2, CircleDashed, HardDrive, Plus, RotateCcw, ServerCrash, ShieldCheck, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CircleDashed, HardDrive, Pencil, Plus, RotateCcw, ServerCrash, ShieldCheck, Trash2, XCircle } from "lucide-react";
 import { useApiMutation, useApiQuery, useLookups, useMe } from "@/lib/api/hooks";
 import { api } from "@/lib/api/transport";
 import type { AgentVersionsDto, ChecklistDto, MediaHealthDto, RetentionDto } from "@/lib/api/admin";
-import { can, PRIVILEGED_ROLES, ROLE_LABELS } from "@/lib/rbac";
-import type { Invitation, Organization, PolicyType, PolicyVersion, RoleAssignment, RoleKey, ScopeType, Team, User } from "@/lib/types";
+import { ALL_PERMISSIONS, can, PRIVILEGED_ROLES, ROLE_LABELS } from "@/lib/rbac";
+import { groupPermissions, permissionLabel, scopeLabel } from "@/lib/permissionLabels";
+import type { CapabilityGrant, Invitation, Organization, PolicyType, PolicyVersion, RoleAssignment, RoleKey, ScopeType, Team, User } from "@/lib/types";
 import { fmtBytes, fmtDate, fmtDateTime, relativeTime } from "@/lib/time";
 import {
   Badge, Button, Card, CardBody, CardHeader, Checkbox, ConfirmDialog, DL, Dialog, Field, InlineError, Input, Notice,
@@ -18,6 +19,8 @@ import {
 import { Person, StateBadge, humanize } from "@/components/domain";
 import { useToast } from "@/components/ui/toast";
 import { InviteDialog } from "@/components/people/InviteButton";
+import { DeleteAction, DeleteDialog } from "@/components/DeleteAction";
+import { formatPolicyValue, fromFormValues, policyFields, toFormValues, type PolicyField } from "@/lib/policySchema";
 
 /* ------------------------------------------------------------------ Organization */
 
@@ -68,7 +71,12 @@ export function TeamsPanel() {
                   <TD className="font-medium">{t.name}</TD>
                   <TD>{t.managerEmployeeId ? <Person id={t.managerEmployeeId} /> : "—"}</TD>
                   <TD className="text-xs">{t.memberIds.map((m) => lookups.data?.employees.find((e) => e.id === m)?.displayName ?? "Restricted").join(", ") || "—"}</TD>
-                  <TD className="text-right"><Button size="sm" variant="ghost" onClick={() => setEditing(t)}>Edit</Button></TD>
+                  <TD className="text-right">
+                    <div className="flex justify-end gap-1">
+                      <Button size="sm" variant="ghost" onClick={() => setEditing(t)}>Edit</Button>
+                      <DeleteAction path={`/teams/${t.id}`} what={`team ${t.name}`} description={`Its ${t.memberIds.length} member${t.memberIds.length === 1 ? "" : "s"} become "No team". Projects, tasks and history are kept.`} invalidate={["/teams", "/lookups", "/employees"]} />
+                    </div>
+                  </TD>
                 </TR>
               ))}
             </TBody>
@@ -168,6 +176,7 @@ export function RolesPanel() {
           </QueryState>
         </Card>
       )}
+      {me.data?.roles.includes("OWNER") && <CapabilityGrantsCard />}
       {can(me.data, "user.invite") && (
         <Card>
           <CardHeader title="Invitations" description="Expired or reused links fail. Accounts link by identity-provider subject, not email alone." actions={<Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setInviting(true)}>Invite</Button>} />
@@ -263,6 +272,130 @@ function AssignRoleDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+/* ------------------------------------------------------------------ Capability grants (owner) */
+
+const GRANT_TONE: Record<string, "green" | "blue" | "slate" | "red"> = { ACTIVE: "green", SCHEDULED: "blue", EXPIRED: "slate", REVOKED: "red" };
+
+function PermissionName({ permission }: { permission: string }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <span className="font-medium text-slate-900 dark:text-slate-100">{permissionLabel(permission)}</span>
+      <Badge tone="slate">{scopeLabel(permission)}</Badge>
+    </span>
+  );
+}
+
+export function CapabilityGrantsCard() {
+  const q = useApiQuery<{ items: CapabilityGrant[]; permissions?: string[] }>("/capability-grants");
+  const toast = useToast();
+  const [granting, setGranting] = useState(false);
+  const [revoking, setRevoking] = useState<CapabilityGrant | null>(null);
+  const revoke = useApiMutation("POST", "/capability-grants/x/revoke", { invalidate: ["/capability-grants", "/me", "/users"], onSuccess: () => { toast({ tone: "success", title: "Permission removed" }); setRevoking(null); } });
+  return (
+    <Card>
+      <CardHeader
+        title="Extra permissions"
+        description="As the owner you can give any person any permission on top of their roles: for example let a manager manage employees, or let HR see salaries. Grants are dated and audited."
+        actions={<Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setGranting(true)}>Give permission</Button>}
+      />
+      <QueryState query={q} empty={(d) => d.items.length === 0} emptyTitle="No extra permissions" emptyDescription="People only have what their roles give them.">
+        {(d) => (
+          <Table>
+            <THead><tr><TH>Person</TH><TH>Permission</TH><TH>Valid</TH><TH>Status</TH><TH /></tr></THead>
+            <TBody>
+              {d.items.map((g) => (
+                <TR key={g.id} className={g.status === "REVOKED" || g.status === "EXPIRED" ? "opacity-60" : ""}>
+                  <TD>{g.userName ?? g.userId}</TD>
+                  <TD>
+                    <PermissionName permission={g.permission} />
+                    <span className="block font-mono text-[10px] text-slate-400">{g.permission}</span>
+                  </TD>
+                  <TD className="whitespace-nowrap text-xs">{fmtDate(g.validFrom)} – {g.validTo ? fmtDate(g.validTo) : "open-ended"}{g.emergency && <Badge tone="red" className="ml-1">Emergency</Badge>}</TD>
+                  <TD><Badge tone={GRANT_TONE[g.status ?? "ACTIVE"] ?? "slate"}>{humanize(g.status ?? "ACTIVE")}</Badge></TD>
+                  <TD className="text-right">{(g.status === "ACTIVE" || g.status === "SCHEDULED" || !g.status) && <Button size="sm" variant="ghost" onClick={() => setRevoking(g)}>Remove</Button>}</TD>
+                </TR>
+              ))}
+            </TBody>
+          </Table>
+        )}
+      </QueryState>
+      {granting && <GrantDialog permissions={q.data?.permissions?.length ? q.data.permissions : ALL_PERMISSIONS} onClose={() => setGranting(false)} />}
+      <ConfirmDialog
+        open={!!revoking}
+        onClose={() => { setRevoking(null); revoke.reset(); }}
+        title={`Remove "${revoking ? permissionLabel(revoking.permission) : ""}" from ${revoking?.userName ?? "this person"}?`}
+        description="Takes effect on their next request. Permissions from their roles are not affected."
+        tone="danger"
+        confirmLabel="Remove permission"
+        requireReason
+        loading={revoke.isPending}
+        error={revoke.error?.body.message}
+        onConfirm={(reason) => revoke.mutate({ path: `/capability-grants/${revoking!.id}/revoke`, body: { reason } })}
+      />
+    </Card>
+  );
+}
+
+function GrantDialog({ permissions, onClose }: { permissions: string[]; onClose: () => void }) {
+  const users = useApiQuery<{ items: (User & { name: string; roles: RoleKey[] })[] }>("/users");
+  const toast = useToast();
+  const today = new Date().toISOString().slice(0, 10);
+  const [f, setF] = useState({ userId: "", permission: "", validFrom: today, validTo: "", reason: "", emergency: false });
+  const [filter, setFilter] = useState("");
+  const m = useApiMutation("POST", "/capability-grants", { invalidate: ["/capability-grants", "/me", "/users"], onSuccess: () => { toast({ tone: "success", title: "Permission given" }); onClose(); } });
+  const fe = m.error?.body.fieldErrors ?? {};
+  const needle = filter.trim().toLowerCase();
+  const groups = groupPermissions(permissions)
+    .map((g) => ({ ...g, items: g.items.filter((p) => !needle || `${permissionLabel(p)} ${scopeLabel(p)} ${p} ${g.area}`.toLowerCase().includes(needle)) }))
+    .filter((g) => g.items.length);
+  const person = users.data?.items.find((u) => u.id === f.userId);
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      size="xl"
+      title="Give a permission"
+      description="Pick a person and the permission to add. Their existing roles stay as they are."
+      footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button loading={m.isPending} onClick={() => m.mutate({ body: { ...f, validTo: f.validTo || undefined } })}>Give permission</Button></>}
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Person" htmlFor="cg-user" required error={fe.userId} className="sm:col-span-2" hint={person ? `Roles: ${person.roles.map((r) => ROLE_LABELS[r]).join(", ") || "none"}` : undefined}>
+          <Select id="cg-user" value={f.userId} onChange={(e) => setF({ ...f, userId: e.target.value })}>
+            <option value="">Choose…</option>
+            {users.data?.items.filter((u) => u.status === "ACTIVE").map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+          </Select>
+        </Field>
+        <div className="sm:col-span-2">
+          <Field label="Permission" htmlFor="cg-filter" required error={fe.permission}>
+            <Input id="cg-filter" type="search" placeholder="Search, e.g. salaries, employees, payroll" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          </Field>
+          <div role="radiogroup" aria-label="Permission" className="mt-2 max-h-72 space-y-3 overflow-y-auto rounded-md border border-slate-200 p-3 dark:border-slate-700">
+            {groups.map((g) => (
+              <div key={g.area}>
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{g.area}</p>
+                <div className="grid gap-1 sm:grid-cols-2">
+                  {g.items.map((p) => (
+                    <label key={p} className={cn("flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-slate-50 dark:hover:bg-slate-800", f.permission === p && "bg-brand-50 ring-1 ring-brand-500 dark:bg-slate-800")}>
+                      <input type="radio" name="cg-permission" value={p} checked={f.permission === p} onChange={() => setF({ ...f, permission: p })} className="accent-brand-600" />
+                      <PermissionName permission={p} />
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ))}
+            {!groups.length && <p className="text-sm text-slate-500">No permission matches “{filter}”.</p>}
+          </div>
+        </div>
+        <Field label="Valid from" htmlFor="cg-from" required error={fe.validFrom}><Input id="cg-from" type="date" value={f.validFrom} onChange={(e) => setF({ ...f, validFrom: e.target.value })} /></Field>
+        <Field label="Valid to" htmlFor="cg-to" error={fe.validTo} hint={f.emergency ? "Required: emergency access is limited to 7 days." : "Leave empty for open-ended."}><Input id="cg-to" type="date" value={f.validTo} onChange={(e) => setF({ ...f, validTo: e.target.value })} /></Field>
+        <div className="sm:col-span-2"><Checkbox label="Emergency access" description="Time-limited break-glass access; every owner is notified." checked={f.emergency} onChange={(v) => setF({ ...f, emergency: v })} /></div>
+        <Field label="Reason" htmlFor="cg-reason" required error={fe.reason} className="sm:col-span-2"><Textarea id="cg-reason" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></Field>
+        {m.error && !Object.keys(fe).length && <div className="sm:col-span-2"><InlineError message={m.error.body.message} /></div>}
+      </div>
+    </Dialog>
+  );
+}
+
 /* ------------------------------------------------------------------ Policies */
 
 type PolicyRow = PolicyVersion & { impact: string; approverName?: string };
@@ -272,27 +405,29 @@ export function PoliciesPanel() {
   const me = useMe();
   const q = useApiQuery<{ items: PolicyRow[] }>("/policies");
   const toast = useToast();
-  const [drafting, setDrafting] = useState<PolicyRow | PolicyType | null>(null);
+  const [drafting, setDrafting] = useState<{ type: PolicyType; base: PolicyRow | null; edit?: boolean } | null>(null);
   const [approving, setApproving] = useState<PolicyRow | null>(null);
+  const [deleting, setDeleting] = useState<PolicyRow | null>(null);
   const submit = useApiMutation("POST", "/policies/x/submit", { invalidate: ["/policies"], onSuccess: () => toast({ tone: "success", title: "Submitted for owner approval" }) });
   const approve = useApiMutation("POST", "/policies/x/approve", { invalidate: ["/policies", "/admin", "/notifications"], onSuccess: () => { toast({ tone: "success", title: "Policy approved" }); setApproving(null); } });
   const canDraft = can(me.data, "policy.draft") || can(me.data, "policy.approve");
   return (
     <div className="space-y-4">
-      <Notice tone="amber" icon={<ShieldCheck className="h-4 w-4" />} title="Policy values are organization decisions">
-        No statutory rates, deduction limits or entitlements are built in. Values here are configured examples until the owner and appropriate advisers approve them. Changes that affect privacy, pay or scoring need owner approval and create a new version; history keeps its original version.
+      <Notice tone="amber" icon={<ShieldCheck className="h-4 w-4" />} title="How policies change">
+        Approved versions are read-only. To change a policy, create a new version (a draft), adjust the settings and submit it; once the owner approves it, it replaces the current version from its effective date. Drafts can be edited or deleted until they are approved. No statutory rates or entitlements are built in.
       </Notice>
       <QueryState query={q}>
         {(d) => (
           <div className="grid gap-4 lg:grid-cols-2">
             {POLICY_TYPES.map((type) => {
               const versions = d.items.filter((p) => p.type === type);
+              const base = versions.find((p) => p.status === "APPROVED") ?? versions[0] ?? null;
               return (
                 <Card key={type}>
-                  <CardHeader title={`${humanize(type)} policy`} actions={canDraft && <Button size="sm" variant="outline" onClick={() => setDrafting(versions[0] ?? type)}>New version</Button>} />
+                  <CardHeader title={`${humanize(type)} policy`} actions={canDraft && <Button size="sm" variant="outline" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setDrafting({ type, base })}>Create new version</Button>} />
                   <ul className="divide-y divide-slate-100 dark:divide-slate-800">
                     {versions.map((p) => (
-                      <li key={p.id} className="space-y-2 px-5 py-4">
+                      <li key={p.id} className="space-y-3 px-5 py-4">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-medium">v{p.version}</span>
                           <StateBadge state={p.status} />
@@ -301,15 +436,24 @@ export function PoliciesPanel() {
                         </div>
                         <p className="text-sm font-medium text-slate-800 dark:text-slate-200">{p.title}</p>
                         <p className="text-sm text-slate-600 dark:text-slate-400">{p.summary}</p>
-                        <div className="flex flex-wrap gap-1">{Object.entries(p.config).map(([k, v]) => <Badge key={k}>{k}: {String(v)}</Badge>)}</div>
+                        <PolicyConfigView type={p.type} config={p.config} />
                         {["DRAFT", "PENDING_APPROVAL"].includes(p.status) && (
                           <>
                             <p className="rounded-md bg-slate-50 p-2 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300"><span className="font-semibold">Impact preview:</span> {p.impact}</p>
-                            <div className="flex gap-2">
+                            <div className="flex flex-wrap gap-2">
+                              {p.status === "DRAFT" && canDraft && <Button size="sm" variant="outline" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setDrafting({ type: p.type, base: p, edit: true })}>Edit draft</Button>}
                               {p.status === "DRAFT" && canDraft && <Button size="sm" variant="outline" loading={submit.isPending} onClick={() => submit.mutate({ path: `/policies/${p.id}/submit` })}>Submit for approval</Button>}
                               {can(me.data, "policy.approve") && <Button size="sm" variant="success" onClick={() => setApproving(p)}>Approve…</Button>}
+                              {canDraft && <Button size="sm" variant="ghost" className="text-red-600 hover:text-red-700 dark:text-red-400" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setDeleting(p)}>Delete</Button>}
                             </div>
                           </>
+                        )}
+                        {p.status === "APPROVED" && canDraft && (
+                          <p className="text-xs text-slate-500">
+                            Read-only.{" "}
+                            <button type="button" className="font-medium text-brand-700 hover:underline dark:text-brand-400" onClick={() => setDrafting({ type: p.type, base: p })}>Create a new version</button>{" "}
+                            to change these settings.
+                          </p>
                         )}
                       </li>
                     ))}
@@ -321,7 +465,17 @@ export function PoliciesPanel() {
           </div>
         )}
       </QueryState>
-      {drafting && <DraftPolicyDialog base={typeof drafting === "string" ? null : drafting} type={typeof drafting === "string" ? drafting : drafting.type} onClose={() => setDrafting(null)} />}
+      {drafting && <DraftPolicyDialog base={drafting.base} type={drafting.type} edit={!!drafting.edit} onClose={() => setDrafting(null)} />}
+      {deleting && (
+        <DeleteDialog
+          open
+          onClose={() => setDeleting(null)}
+          path={`/policies/${deleting.id}`}
+          what={`${humanize(deleting.type).toLowerCase()} policy v${deleting.version}`}
+          description={deleting.status === "PENDING_APPROVAL" ? "This withdraws the version from owner approval. The current approved version stays in force." : "The draft is discarded. The current approved version stays in force."}
+          invalidate={["/policies", "/notifications"]}
+        />
+      )}
       <ConfirmDialog
         open={!!approving}
         onClose={() => { setApproving(null); approve.reset(); }}
@@ -336,36 +490,114 @@ export function PoliciesPanel() {
         onConfirm={(reason) => approve.mutate({ path: `/policies/${approving!.id}/approve`, body: { reason } })}
       >
         <p className="rounded-md bg-slate-50 p-3 text-sm dark:bg-slate-800">{approving?.impact}</p>
+        {approving && <PolicyConfigView type={approving.type} config={approving.config} />}
       </ConfirmDialog>
     </div>
   );
 }
 
-function DraftPolicyDialog({ base, type, onClose }: { base: PolicyRow | null; type: PolicyType; onClose: () => void }) {
-  const toast = useToast();
-  const [title, setTitle] = useState(base ? base.title.replace(/v\d+.*$/, "").trim() + ` v${base.version + 1}` : `${humanize(type)} policy v1`);
-  const [summary, setSummary] = useState(base?.summary ?? "");
-  const [effectiveFrom, setEffective] = useState(new Date(Date.now() + 14 * 86400_000).toISOString().slice(0, 10));
-  const [config, setConfig] = useState<Record<string, string>>(Object.fromEntries(Object.entries(base?.config ?? {}).map(([k, v]) => [k, String(v)])));
-  const m = useApiMutation("POST", "/policies", { invalidate: ["/policies"], onSuccess: () => { toast({ tone: "success", title: "Draft created", body: "Review the impact preview, then submit for owner approval." }); onClose(); } });
-  const fe = m.error?.body.fieldErrors ?? {};
-  const parse = (v: string): string | number | boolean => (v === "true" ? true : v === "false" ? false : v !== "" && !isNaN(Number(v)) && !/^0\d/.test(v) && !v.includes(".") ? Number(v) : v);
+/** Read-only, labelled view of a policy's settings. */
+export function PolicyConfigView({ type, config }: { type: PolicyType; config: Record<string, unknown> }) {
+  const fields = policyFields(type, config).filter((f) => config[f.key] !== undefined);
+  if (!fields.length) return <p className="text-xs text-slate-500">No settings recorded.</p>;
   return (
-    <Dialog open onClose={onClose} size="lg" title={`Draft ${humanize(type).toLowerCase()} policy`} description={base ? `Starts from v${base.version}.` : undefined} footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button loading={m.isPending} onClick={() => m.mutate({ body: { type, title, summary, effectiveFrom, config: Object.fromEntries(Object.entries(config).map(([k, v]) => [k, parse(v)])) } })}>Create draft</Button></>}>
+    <dl className="grid gap-x-4 gap-y-2 rounded-md border border-slate-100 p-3 text-sm sm:grid-cols-2 dark:border-slate-800">
+      {fields.map((f) => (
+        <div key={f.key} title={f.help || undefined}>
+          <dt className="text-xs text-slate-500">{f.label}</dt>
+          <dd className="font-medium text-slate-800 dark:text-slate-200">{formatPolicyValue(f, config[f.key])}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function PolicyFieldInput({ field, value, onChange, error }: { field: PolicyField; value: string; onChange: (v: string) => void; error?: string }) {
+  const id = `pd-${field.key}`;
+  const label = field.unit ? `${field.label} (${field.unit})` : field.label;
+  let control: ReactNode;
+  if (field.kind === "bool") {
+    control = (
+      <Select id={id} value={value} onChange={(e) => onChange(e.target.value)} invalid={!!error}>
+        {value === "" && <option value="">Not set</option>}
+        <option value="true">Yes</option>
+        <option value="false">No</option>
+      </Select>
+    );
+  } else if (field.kind === "select") {
+    const options = field.options ?? [];
+    control = (
+      <Select id={id} value={value} onChange={(e) => onChange(e.target.value)} invalid={!!error}>
+        {value === "" && <option value="">Not set</option>}
+        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        {value !== "" && !options.some((o) => o.value === value) && <option value={value}>{value}</option>}
+      </Select>
+    );
+  } else {
+    control = (
+      <Input
+        id={id}
+        value={value}
+        inputMode={field.kind === "int" ? "numeric" : field.kind === "decimal" ? "decimal" : undefined}
+        type={field.kind === "int" ? "number" : "text"}
+        min={field.kind === "int" ? field.min : undefined}
+        step={field.kind === "int" ? 1 : undefined}
+        placeholder={field.kind === "decimal" ? "e.g. 1.5" : value === "" ? "Not set" : undefined}
+        onChange={(e) => onChange(e.target.value)}
+        invalid={!!error}
+      />
+    );
+  }
+  return <Field label={label} htmlFor={id} error={error} hint={field.help || undefined}>{control}</Field>;
+}
+
+function DraftPolicyDialog({ base, type, edit, onClose }: { base: PolicyRow | null; type: PolicyType; edit: boolean; onClose: () => void }) {
+  const toast = useToast();
+  const [title, setTitle] = useState(edit && base ? base.title : base ? base.title.replace(/v\d+.*$/, "").trim() + ` v${base.version + 1}` : `${humanize(type)} policy v1`);
+  const [summary, setSummary] = useState(base?.summary ?? "");
+  const [effectiveFrom, setEffective] = useState(edit && base ? base.effectiveFrom : new Date(Date.now() + 14 * 86400_000).toISOString().slice(0, 10));
+  const original = base?.config ?? {};
+  const [values, setValues] = useState<Record<string, string>>(() => toFormValues(type, original));
+  const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
+  const done = (t: string, body?: string) => () => { toast({ tone: "success", title: t, body }); onClose(); };
+  const create = useApiMutation("POST", "/policies", { invalidate: ["/policies"], onSuccess: done("Draft created", "Review the impact preview, then submit for owner approval.") });
+  const update = useApiMutation("PATCH", `/policies/${base?.id}`, { invalidate: ["/policies"], onSuccess: done("Draft saved") });
+  const m = edit ? update : create;
+  const fe: Record<string, string> = { ...(m.error?.body.fieldErrors ?? {}), ...localErrors };
+  const save = () => {
+    const { config, errors } = fromFormValues(type, values, original);
+    setLocalErrors(errors);
+    if (Object.keys(errors).length) return;
+    const body = { title, summary, effectiveFrom, config };
+    if (edit) update.mutate({ body });
+    else create.mutate({ body: { type, ...body } });
+  };
+  const fields = policyFields(type, original);
+  const configErr = (k: string) => fe[k] ?? fe[`config.${k}`];
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      size="lg"
+      title={edit ? `Edit draft: ${humanize(type).toLowerCase()} policy v${base?.version}` : `New version of the ${humanize(type).toLowerCase()} policy`}
+      description={edit ? "Drafts can be changed until they are submitted for approval." : base ? `Starts from v${base.version}. The current version stays in force until the owner approves this one.` : undefined}
+      footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button loading={m.isPending} onClick={save}>{edit ? "Save draft" : "Create draft"}</Button></>}
+    >
       <div className="space-y-4">
         <Field label="Title" htmlFor="pd-title" required error={fe.title}><Input id="pd-title" value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
         <Field label="Summary for employees" htmlFor="pd-sum" required error={fe.summary}><Textarea id="pd-sum" value={summary} onChange={(e) => setSummary(e.target.value)} /></Field>
         <Field label="Effective from" htmlFor="pd-eff" required error={fe.effectiveFrom}><Input id="pd-eff" type="date" value={effectiveFrom} onChange={(e) => setEffective(e.target.value)} /></Field>
-        {Object.keys(config).length > 0 && (
-          <fieldset className="grid gap-3 sm:grid-cols-2">
-            <legend className="mb-2 text-sm font-medium">Configuration</legend>
-            {Object.entries(config).map(([k, v]) => (
-              <Field key={k} label={k} htmlFor={`pd-${k}`}><Input id={`pd-${k}`} value={v} onChange={(e) => setConfig({ ...config, [k]: e.target.value })} /></Field>
+        {fields.length > 0 && (
+          <fieldset className="grid gap-4 sm:grid-cols-2">
+            <legend className="mb-2 text-sm font-medium">Settings</legend>
+            {fields.map((f) => (
+              <PolicyFieldInput key={f.key} field={f} value={values[f.key] ?? ""} error={configErr(f.key)} onChange={(v) => setValues({ ...values, [f.key]: v })} />
             ))}
           </fieldset>
         )}
+        {fe.config && <InlineError message={fe.config} />}
         {type === "MONITORING" && <Notice tone="amber">Changing collection scope requires every enrolled employee to acknowledge the new version before tracking resumes.</Notice>}
-        {m.error && !Object.keys(fe).length && <InlineError message={m.error.body.message} />}
+        {m.error && !Object.keys(m.error.body.fieldErrors ?? {}).length && <InlineError message={m.error.body.message} />}
       </div>
     </Dialog>
   );

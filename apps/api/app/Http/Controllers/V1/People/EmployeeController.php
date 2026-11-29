@@ -12,6 +12,7 @@ use App\Models\EmployeeDocument;
 use App\Models\EmployeePrivateProfile;
 use App\Models\PolicyAcknowledgement;
 use App\Models\Team;
+use App\Models\User;
 use App\Support\Api;
 use App\Support\Audit;
 use App\Support\Authz;
@@ -30,7 +31,7 @@ class EmployeeController extends Controller
     private const SELF_FIELDS = ['workPhone'];
 
     /** Controlled fields: HR only (employee.manage). */
-    private const HR_FIELDS = ['workPhone', 'title', 'teamId', 'managerId', 'displayName', 'workEmail', 'startDate', 'endDate'];
+    private const HR_FIELDS = ['workPhone', 'title', 'teamId', 'managerId', 'displayName', 'workEmail', 'startDate', 'endDate', 'timezone', 'avatarColor'];
 
     /** Private HR fields: HR with employee.private.read. */
     private const PRIVATE_FIELDS = ['legalName', 'paymentReference', 'emergencyContactName', 'emergencyContactPhone'];
@@ -128,6 +129,12 @@ class EmployeeController extends Controller
             $hr = Authz::can('employee.manage');
             if (! $self && ! $hr) {
                 Api::forbidden("You can't edit this profile.");
+            }
+            // Only an owner edits an owner's record; every other privileged profile stays editable by HR.
+            if (! $self && ! Authz::hasRole('OWNER') && $employee->user_id !== null
+                && ($owner = User::query()->find($employee->user_id)) !== null
+                && in_array('OWNER', Authz::rolesForUser($owner), true)) {
+                Api::forbidden("Only the owner can edit the owner's profile.");
             }
             Versioning::check($request, $employee, false, Directory::row($employee));
 
@@ -248,6 +255,22 @@ class EmployeeController extends Controller
                 $changes['manager_id'] = $manager->id;
             }
         }
+        if ($has('timezone')) {
+            $zone = $text('timezone');
+            if ($zone === null || ! in_array($zone, timezone_identifiers_list(), true)) {
+                $errors['timezone'] = 'Use an IANA timezone such as Asia/Karachi.';
+            } else {
+                $changes['timezone'] = $zone;
+            }
+        }
+        if ($has('avatarColor')) {
+            $color = $text('avatarColor');
+            if ($color === null || ! preg_match('/^#[0-9a-fA-F]{6}$/', $color)) {
+                $errors['avatarColor'] = 'Use a colour like #64748b.';
+            } else {
+                $changes['avatar_color'] = strtolower($color);
+            }
+        }
         if ($has('startDate')) {
             if (! $isDate($body['startDate'])) {
                 $errors['startDate'] = 'Enter a valid date.';
@@ -353,6 +376,26 @@ class EmployeeController extends Controller
         });
 
         return response()->json($row);
+    }
+
+    /**
+     * DELETE /employees/{id} {reason?} (If-Match optional) — soft delete. Refused for your own record and
+     * for an owner; the account is closed like an offboarding before the row is soft-deleted.
+     */
+    public function destroy(Request $request, string $id): JsonResponse
+    {
+        Authz::require('employee.manage', 'Only HR or the owner can delete employees.');
+        $data = Api::input($request, ['reason' => 'nullable|string|max:1000']);
+        $reason = trim((string) ($data['reason'] ?? ''));
+
+        DB::transaction(function () use ($request, $id, $reason): void {
+            Directory::find($id);
+            $employee = Employee::query()->lockForUpdate()->findOrFail($id);
+            Versioning::check($request, $employee, false, Directory::row($employee));
+            StatusChanges::delete($employee, $reason !== '' ? $reason : null);
+        });
+
+        return response()->json(['ok' => true]);
     }
 
     public function offboarding(string $id): JsonResponse

@@ -122,7 +122,7 @@ class CapabilityGrantController extends Controller
                 'after' => ['userId' => $user->id, 'permission' => $permission, 'validFrom' => $validFrom, 'validTo' => $validTo, 'emergency' => $emergency],
             ]);
             if ($emergency) {
-                $name = Directory::userLabel($user, Employee::query()->where('user_id', $user->id)->first());
+                $name = Directory::userLabel($user, Employee::withTrashed()->where('user_id', $user->id)->first());
                 Notifier::role('OWNER', 'SECURITY', 'Emergency access granted', "$name was granted $permission until $validTo. The reason is recorded in the audit log.", '/admin?tab=roles', true);
             }
 
@@ -166,7 +166,7 @@ class CapabilityGrantController extends Controller
     private function dtos(Collection $grants): array
     {
         $users = User::query()->whereIn('id', $grants->pluck('user_id')->unique())->get()->keyBy('id');
-        $employees = Employee::query()->whereIn('user_id', $users->keys())->get()->keyBy('user_id');
+        $employees = Employee::withTrashed()->whereIn('user_id', $users->keys())->get()->keyBy('user_id');
         $today = now()->toDateString();
 
         return $grants->map(function (CapabilityGrant $grant) use ($users, $employees, $today): array {

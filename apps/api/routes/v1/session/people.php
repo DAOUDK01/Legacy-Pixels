@@ -19,6 +19,7 @@ Route::get('/employees', [EmployeeController::class, 'index']);
 Route::get('/employees/{id}', [EmployeeController::class, 'show'])->whereUuid('id');
 Route::get('/employees/{id}/private', [EmployeeController::class, 'privateProfile'])->whereUuid('id');
 Route::patch('/employees/{id}', [EmployeeController::class, 'update'])->whereUuid('id');
+Route::delete('/employees/{id}', [EmployeeController::class, 'destroy'])->whereUuid('id');
 Route::post('/employees/{id}/status', [EmployeeController::class, 'status'])->whereUuid('id');
 Route::get('/employees/{id}/offboarding', [EmployeeController::class, 'offboarding'])->whereUuid('id');
 
@@ -32,6 +33,7 @@ Route::post('/users/{id}/deactivate', [UserController::class, 'deactivate'])->wh
 Route::get('/teams', [TeamController::class, 'index']);
 Route::post('/teams', [TeamController::class, 'store']);
 Route::patch('/teams/{id}', [TeamController::class, 'update'])->whereUuid('id');
+Route::delete('/teams/{id}', [TeamController::class, 'destroy'])->whereUuid('id');
 
 Route::get('/role-assignments', [RoleAssignmentController::class, 'index']);
 Route::post('/role-assignments', [RoleAssignmentController::class, 'store']);
@@ -43,6 +45,8 @@ Route::post('/capability-grants/{id}/revoke', [CapabilityGrantController::class,
 
 Route::get('/assets', [AssetController::class, 'index']);
 Route::post('/assets', [AssetController::class, 'store']);
+Route::patch('/assets/{id}', [AssetController::class, 'update'])->whereUuid('id');
+Route::delete('/assets/{id}', [AssetController::class, 'destroy'])->whereUuid('id');
 Route::post('/assets/{id}/assignments', [AssetController::class, 'assign'])->whereUuid('id');
 Route::post('/assets/{id}/return-request', [AssetController::class, 'returnRequest'])->whereUuid('id');
 Route::post('/assets/{id}/return', [AssetController::class, 'recordReturn'])->whereUuid('id');

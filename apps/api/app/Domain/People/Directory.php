@@ -66,8 +66,8 @@ final class Directory
         if ($employees->isEmpty()) {
             return [];
         }
-        $teams = Team::query()->whereIn('id', $employees->pluck('team_id')->filter()->unique())->pluck('name', 'id');
-        $managers = Employee::query()->whereIn('id', $employees->pluck('manager_id')->filter()->unique())->pluck('display_name', 'id');
+        $teams = Team::withTrashed()->whereIn('id', $employees->pluck('team_id')->filter()->unique())->pluck('name', 'id');
+        $managers = Employee::withTrashed()->whereIn('id', $employees->pluck('manager_id')->filter()->unique())->pluck('display_name', 'id');
         $roles = self::rolesByUser($employees->pluck('user_id')->filter()->all());
 
         $out = [];
@@ -131,7 +131,7 @@ final class Directory
     {
         $ids = collect($employeeIds)->filter()->unique()->values();
 
-        return $ids->isEmpty() ? [] : Employee::query()->whereIn('id', $ids)->pluck('display_name', 'id')->all();
+        return $ids->isEmpty() ? [] : Employee::withTrashed()->whereIn('id', $ids)->pluck('display_name', 'id')->all();
     }
 
     /** Name of the acting user for history lines. */

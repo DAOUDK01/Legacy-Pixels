@@ -3,11 +3,12 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToOrganization;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 /** Versioned policy; historical records keep the version they were created under. */
 class PolicyVersion extends BaseModel
 {
-    use BelongsToOrganization;
+    use BelongsToOrganization, SoftDeletes;
 
     protected $table = 'policy_versions';
 

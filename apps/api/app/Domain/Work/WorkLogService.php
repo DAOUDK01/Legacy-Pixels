@@ -218,7 +218,7 @@ final class WorkLogService
         }
         $logs = $query->orderByDesc('business_date')->orderBy('employee_id')->orderBy('created_at')->get();
 
-        $titles = $logs->isEmpty() ? collect() : Task::query()->whereIn('id', $logs->pluck('task_id')->unique()->values())->pluck('title', 'id');
+        $titles = $logs->isEmpty() ? collect() : Task::withTrashed()->whereIn('id', $logs->pluck('task_id')->unique()->values())->pluck('title', 'id');
         $items = $logs->map(fn (WorkLog $log) => $log->toApi() + ['taskTitle' => $titles[$log->task_id] ?? ''])->values()->all();
 
         $assignable = [];

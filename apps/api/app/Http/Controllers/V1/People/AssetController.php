@@ -105,6 +105,105 @@ class AssetController extends Controller
         return response()->json(AssetRegister::row($asset->refresh()));
     }
 
+    /**
+     * PATCH /assets/{id} (If-Match optional) — edit the register entry: tag, serial, type, model,
+     * condition and reference (purchase) date. Custody and state change through their own actions.
+     */
+    public function update(Request $request, string $id): JsonResponse
+    {
+        Authz::require('asset.manage');
+        $data = Api::input($request, [
+            'assetTag' => 'nullable|string|max:60',
+            'serial' => 'nullable|string|max:120',
+            'type' => 'nullable|string|max:60',
+            'model' => 'nullable|string|max:120',
+            'condition' => 'nullable|string',
+            'referenceDate' => 'nullable|date_format:Y-m-d',
+        ]);
+        $body = $request->json()->all();
+        if ($body === []) {
+            Api::validation([], 'No changes were provided.');
+        }
+
+        $row = DB::transaction(function () use ($request, $id, $data, $body): array {
+            $asset = AssetRegister::find($id, true);
+            Versioning::check($request, $asset, false, AssetRegister::row($asset));
+            $has = static fn (string $key): bool => array_key_exists($key, $body);
+            $snapshot = static fn (Asset $a): array => [
+                'assetTag' => $a->asset_tag, 'serial' => $a->serial, 'type' => $a->type, 'model' => $a->model,
+                'condition' => $a->condition, 'referenceDate' => $a->reference_date?->toDateString(),
+            ];
+            $before = $snapshot($asset);
+
+            $errors = [];
+            $required = ['assetTag' => ['asset_tag', 'Asset tag is required.'], 'serial' => ['serial', 'Serial is required.'], 'type' => ['type', 'Type is required.'], 'model' => ['model', 'Model is required.']];
+            foreach ($required as $key => [$column, $message]) {
+                if (! $has($key)) {
+                    continue;
+                }
+                $value = trim((string) ($data[$key] ?? ''));
+                if ($value === '') {
+                    $errors[$key] = $message;
+                } else {
+                    $asset->setAttribute($column, $value);
+                }
+            }
+            if ($has('assetTag') && ! isset($errors['assetTag'])
+                && Asset::query()->whereRaw('LOWER(asset_tag) = ?', [mb_strtolower($asset->asset_tag)])->whereKeyNot($asset->id)->exists()) {
+                $errors['assetTag'] = 'This asset tag already exists.';
+            }
+            if ($has('condition')) {
+                $condition = (string) ($data['condition'] ?? '');
+                if (! in_array($condition, AssetRegister::CONDITIONS, true)) {
+                    $errors['condition'] = 'Choose a condition.';
+                } else {
+                    $asset->condition = $condition;
+                }
+            }
+            if ($has('referenceDate')) {
+                $asset->reference_date = ($data['referenceDate'] ?? '') !== '' ? $data['referenceDate'] : null;
+            }
+            if ($errors !== []) {
+                Api::validation($errors);
+            }
+            if (! $asset->isDirty()) {
+                return AssetRegister::row($asset);
+            }
+            Versioning::bump($asset);
+            $asset->save();
+            Audit::log('asset.update', 'Asset', $asset->id, ['before' => $before, 'after' => $snapshot($asset)]);
+
+            return AssetRegister::row($asset);
+        });
+
+        return response()->json($row);
+    }
+
+    /** DELETE /assets/{id} {reason?} — soft delete; refused while the asset is in someone's custody. */
+    public function destroy(Request $request, string $id): JsonResponse
+    {
+        Authz::require('asset.manage');
+        $data = Api::input($request, ['reason' => 'nullable|string|max:1000']);
+        $reason = trim((string) ($data['reason'] ?? ''));
+
+        DB::transaction(function () use ($request, $id, $reason): void {
+            $asset = AssetRegister::find($id, true);
+            Versioning::check($request, $asset, false, AssetRegister::row($asset));
+            if ($asset->assigned_employee_id !== null || AssetRegister::activeAssignment($asset->id, true) !== null) {
+                Api::invalidTransition('This asset is assigned to someone. Record its return before deleting it.');
+            }
+            $asset->delete();
+            AssetRegister::event($asset, 'DELETED', $reason !== '' ? $reason : null);
+            Audit::log('asset.delete', 'Asset', $asset->id, [
+                'reason' => $reason !== '' ? $reason : null,
+                'before' => ['assetTag' => $asset->asset_tag, 'state' => $asset->state],
+                'after' => ['deleted' => true],
+            ]);
+        });
+
+        return response()->json(['ok' => true]);
+    }
+
     /** Issue an AVAILABLE asset to an ACTIVE employee. One active custodian — also under a race. */
     public function assign(Request $request, string $id): JsonResponse
     {

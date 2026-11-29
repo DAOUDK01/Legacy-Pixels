@@ -30,10 +30,10 @@ class RoleAssignmentController extends Controller
         Authz::require('role.assign');
         $assignments = RoleAssignment::query()->get();
         $users = User::query()->whereIn('id', $assignments->pluck('user_id')->unique())->get()->keyBy('id');
-        $employees = Employee::query()->whereIn('user_id', $users->keys())->get()->keyBy('user_id');
+        $employees = Employee::withTrashed()->whereIn('user_id', $users->keys())->get()->keyBy('user_id');
         $scopeIds = $assignments->pluck('scope_id')->filter()->unique();
-        $teams = Team::query()->whereIn('id', $scopeIds)->pluck('name', 'id');
-        $projects = Project::query()->whereIn('id', $scopeIds)->pluck('code', 'id');
+        $teams = Team::withTrashed()->whereIn('id', $scopeIds)->pluck('name', 'id');
+        $projects = Project::withTrashed()->whereIn('id', $scopeIds)->pluck('code', 'id');
 
         $items = $assignments->map(function (RoleAssignment $ra) use ($users, $employees, $teams, $projects): array {
             $user = $users->get($ra->user_id);
@@ -144,7 +144,7 @@ class RoleAssignmentController extends Controller
                 'after' => ['userId' => $user->id, 'role' => $role, 'scopeType' => $scopeType, 'scopeId' => $scopeId, 'validFrom' => $validFrom, 'validTo' => $validTo],
             ]);
             if ($privileged) {
-                $name = Directory::userLabel($user, Employee::query()->where('user_id', $user->id)->first());
+                $name = Directory::userLabel($user, Employee::withTrashed()->where('user_id', $user->id)->first());
                 Notifier::role('OWNER', 'SECURITY', 'Privileged role assigned', "$name was granted $role.", '/admin?tab=roles', true);
             }
 
@@ -190,7 +190,7 @@ class RoleAssignmentController extends Controller
             ]);
             if ($privileged) {
                 $user = User::query()->find($assignment->user_id);
-                $name = $user !== null ? Directory::userLabel($user, Employee::query()->where('user_id', $user->id)->first()) : $assignment->user_id;
+                $name = $user !== null ? Directory::userLabel($user, Employee::withTrashed()->where('user_id', $user->id)->first()) : $assignment->user_id;
                 Notifier::role('OWNER', 'SECURITY', 'Privileged role ended', "$name no longer holds {$assignment->role}.", '/admin?tab=roles', true);
             }
 

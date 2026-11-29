@@ -283,6 +283,33 @@ final class ProjectService
     }
 
     /**
+     * Soft-delete a project and its tasks (organization scope or the project's manager). History rows,
+     * submissions, work logs and payroll keep resolving them by id; lists and pickers no longer show them.
+     */
+    public static function delete(string $id, ?string $reason, ?int $expectedVersion): void
+    {
+        $project = WorkAccess::project($id, lock: true);
+        if (! WorkAccess::canManageProject($project)) {
+            Api::forbidden('Only the project manager can delete this project.');
+        }
+        Versioning::checkValue($expectedVersion, $project);
+
+        $tasks = Task::query()->where('project_id', $project->id)->lockForUpdate()->get();
+        foreach ($tasks as $task) {
+            History::task($task, 'delete', $task->state, $task->state, $reason ?? 'Project deleted');
+            $task->delete();
+        }
+        History::project($project, 'delete', $project->state, $project->state, $reason);
+        $project->delete();
+        Audit::log('project.delete', 'Project', $project->id, [
+            'reason' => $reason,
+            'before' => ['code' => $project->code, 'name' => $project->name, 'state' => $project->state],
+            'after' => ['deleted' => true, 'tasksDeleted' => $tasks->count()],
+        ]);
+        unset(Ctx::get()->memo['projects']);
+    }
+
+    /**
      * Completion requires every task completed or explicitly cancelled, no pending reviews and no
      * transfers still in flight for draft submissions.
      */

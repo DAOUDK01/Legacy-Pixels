@@ -28,7 +28,7 @@ final class Shifts
         if ($this->templates !== null) {
             return;
         }
-        $this->templates = ShiftTemplate::query()->get()->keyBy('id')->all();
+        $this->templates = ShiftTemplate::withTrashed()->get()->keyBy('id')->all();
         $this->assignments = ShiftAssignment::query()->orderBy('created_at')->orderBy('id')->get()
             ->map(static fn (ShiftAssignment $a) => [
                 'template' => $a->shift_template_id,

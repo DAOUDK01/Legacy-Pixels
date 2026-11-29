@@ -219,7 +219,6 @@ class ProfileAndStatusTest extends TestCase
         // Permission boundary: employees and managers cannot change status; HR and administrators can.
         $this->assertApiError($this->as('ali')->postApi('/employees/'.$this->emp('fatima').'/status', ['action' => 'SUSPEND', 'reason' => 'No reason']), 403, 'FORBIDDEN');
         $this->assertApiError($this->as('hamza')->postApi("/employees/$ali/status", ['action' => 'SUSPEND', 'reason' => 'Team decision']), 403, 'FORBIDDEN');
-        $this->assertApiError($this->as('ayesha')->postApi("/employees/$ali/status", ['action' => 'SUSPEND', 'reason' => 'Owner has no HR capability']), 403, 'FORBIDDEN');
 
         $this->as('sana');
         $this->assertApiError($this->postApi("/employees/$ali/status", ['action' => 'SUSPEND']), 400, 'VALIDATION_ERROR')->assertJsonPath('fieldErrors.reason', 'A reason is required.');

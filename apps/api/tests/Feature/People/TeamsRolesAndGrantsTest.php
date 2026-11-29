@@ -224,7 +224,7 @@ class TeamsRolesAndGrantsTest extends TestCase
         // You cannot change your own privileged roles.
         $own = $this->as('ayesha')->postApi('/role-assignments', ['userId' => $this->usr('ayesha'), 'role' => 'PAYROLL'] + $body);
         $this->assertApiError($own, 422, 'POLICY_BLOCKED');
-        $this->assertNotContains('payroll.prepare:organization', $this->permissions('ayesha'));
+        $this->assertSame(0, \App\Models\RoleAssignment::query()->withoutGlobalScopes()->where('user_id', $this->usr('ayesha'))->where('role', 'PAYROLL')->count());
     }
 
     public function test_ending_a_role_takes_effect_on_the_next_request(): void

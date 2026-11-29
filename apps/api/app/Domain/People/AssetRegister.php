@@ -158,7 +158,7 @@ final class AssetRegister
     {
         $openedBy = 'Unknown';
         if ($case->opened_by !== null) {
-            $openedBy = Employee::query()->whereKey($case->opened_by)->value('display_name')
+            $openedBy = Employee::withTrashed()->whereKey($case->opened_by)->value('display_name')
                 ?? User::query()->whereKey($case->opened_by)->get()->map(fn (User $u) => $u->display_name ?? $u->email)->first()
                 ?? 'Unknown';
         }

@@ -5,10 +5,12 @@ import { LoadingState as RouteLoading } from "@/components/ui";
 
 import { useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ClipboardCheck, Link2, MessageSquare, Pencil, Plus, X } from "lucide-react";
 import { useApiQuery, useLookups, useMe } from "@/lib/api/hooks";
+import { can } from "@/lib/rbac";
+import { DeleteAction } from "@/components/DeleteAction";
 import { api, ApiError, errorMessage } from "@/lib/api/transport";
 import { PRIORITIES, type TaskDetail, type TaskList } from "@/lib/api/work";
 import type { TaskEvent } from "@/lib/types";
@@ -51,6 +53,8 @@ function TaskView({ d }: { d: TaskDetail }) {
   const me = useMe();
   const [tab, setTab] = useState<"submissions" | "comments" | "worklogs" | "history">("submissions");
   const [editing, setEditing] = useState(false);
+  const router = useRouter();
+  const canDelete = can(me.data, "task.manage") && (perm.canEdit || perm.isManager);
   const latestRevision = d.reviews.find((r) => r.decision === "REQUEST_REVISION");
   const latestReview = d.reviews[0];
 
@@ -64,6 +68,16 @@ function TaskView({ d }: { d: TaskDetail }) {
           <>
             {perm.canReview && <ButtonLink href={`/tasks/${task.id}/review`} variant="primary" icon={<ClipboardCheck className="h-4 w-4" />}>Review submission</ButtonLink>}
             {perm.canEdit && <Button variant="outline" icon={<Pencil className="h-4 w-4" />} onClick={() => setEditing(true)}>Edit</Button>}
+            {canDelete && (
+              <DeleteAction
+                path={`/tasks/${task.id}`}
+                what={`task "${task.title}"`}
+                variant="outline"
+                size="md"
+                invalidate={["/tasks", "/projects", "/dashboard", "/reviews"]}
+                onDeleted={() => router.push(`/projects/${d.project.id}`)}
+              />
+            )}
           </>
         }
       />

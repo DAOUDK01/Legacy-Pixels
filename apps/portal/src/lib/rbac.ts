@@ -5,7 +5,7 @@ import type { Me, Permission, RoleKey } from "@/lib/types";
  * The server is authoritative and denies by default; the portal uses these only to
  * decide what to show. Navigation visibility is convenience, never security.
  */
-export const ROLE_PERMISSIONS: Record<RoleKey, Permission[]> = {
+const BASE_ROLE_PERMISSIONS: Record<RoleKey, Permission[]> = {
   OWNER: [
     "dashboard.owner:organization",
     "project.read:organization", "project.manage:organization",
@@ -90,6 +90,19 @@ export const ROLE_PERMISSIONS: Record<RoleKey, Permission[]> = {
     "employee.read:organization",
   ],
 };
+
+/**
+ * The owner holds every permission in the system: the union of every role's grants (mirrors the API,
+ * where OWNER is seeded with the union of all roles). Scopes are kept as-is, so the owner also carries the
+ * organization-wide variants.
+ */
+export const ROLE_PERMISSIONS: Record<RoleKey, Permission[]> = {
+  ...BASE_ROLE_PERMISSIONS,
+  OWNER: Array.from(new Set(Object.values(BASE_ROLE_PERMISSIONS).flat())),
+};
+
+/** Every permission string known to the portal, sorted. */
+export const ALL_PERMISSIONS: Permission[] = [...ROLE_PERMISSIONS.OWNER].sort();
 
 export const ROLE_LABELS: Record<RoleKey, string> = {
   OWNER: "Owner",

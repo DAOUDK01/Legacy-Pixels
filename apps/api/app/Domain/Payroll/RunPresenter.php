@@ -30,7 +30,7 @@ final class RunPresenter
     {
         $period = PayrollPeriod::query()->findOrFail($run->period_id);
         $lines = PayrollLine::query()->where('run_id', $run->id)->get();
-        $employees = Employee::query()->whereIn('id', $lines->pluck('employee_id'))->get()->keyBy('id');
+        $employees = Employee::withTrashed()->whereIn('id', $lines->pluck('employee_id'))->get()->keyBy('id');
         $profiles = CompensationProfile::query()->whereIn('id', $lines->pluck('compensation_profile_id')->filter())->get()->keyBy('id');
 
         $rows = $lines->map(function (PayrollLine $line) use ($employees, $profiles) {
@@ -70,7 +70,7 @@ final class RunPresenter
     /** One line with its run, wage profile and employee header. */
     public static function line(PayrollLine $line, PayrollRun $run): array
     {
-        $employee = Employee::query()->find($line->employee_id);
+        $employee = Employee::withTrashed()->find($line->employee_id);
         $profile = $line->compensation_profile_id ? CompensationProfile::query()->find($line->compensation_profile_id) : null;
 
         return array_filter([

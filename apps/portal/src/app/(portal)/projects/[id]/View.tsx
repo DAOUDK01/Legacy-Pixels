@@ -5,10 +5,11 @@ import { LoadingState as RouteLoading } from "@/components/ui";
 
 import { useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, Ban, CheckCircle2, Columns3, List, Pause, Pencil, Play, Plus, RotateCcw } from "lucide-react";
-import { useApiQuery } from "@/lib/api/hooks";
+import { useApiQuery, useMe } from "@/lib/api/hooks";
+import { can } from "@/lib/rbac";
 import { api, ApiError, errorMessage } from "@/lib/api/transport";
 import { TRANSITION_LABELS, type ProjectDetail } from "@/lib/api/work";
 import { fmtDate, fmtDateTime, relativeTime } from "@/lib/time";
@@ -20,6 +21,7 @@ import { useToast } from "@/components/ui/toast";
 import { TaskBoard, TaskTable } from "@/components/work/TaskViews";
 import { MediaList } from "@/components/work/MediaList";
 import { ProjectFormDialog } from "@/components/work/ProjectForm";
+import { DeleteAction } from "@/components/DeleteAction";
 
 type Tab = "overview" | "tasks" | "deliverables" | "members" | "activity" | "settings";
 
@@ -32,6 +34,9 @@ function Workspace({ d }: { d: ProjectDetail }) {
   const { project: p } = d;
   const [tab, setTab] = useState<Tab>("overview");
   const [view, setView] = useState<"list" | "board">("board");
+  const [editingHeader, setEditingHeader] = useState(false);
+  const router = useRouter();
+  const me = useMe();
   const now = Date.now();
   const open = d.tasks.filter((t) => !["APPROVED", "COMPLETED", "CANCELLED"].includes(t.state));
   const overdue = open.filter((t) => t.state !== "SUBMITTED" && Date.parse(t.dueAt) < now);
@@ -43,8 +48,25 @@ function Workspace({ d }: { d: ProjectDetail }) {
         breadcrumbs={[{ label: "Projects", href: "/projects" }, { label: p.code }]}
         title={<span className="flex flex-wrap items-center gap-3">{p.name} <StateBadge state={p.state} /></span>}
         description={<span className="flex flex-wrap items-center gap-2"><span className="font-mono">{p.code}</span>{p.externalReference && <><span>·</span><span>{p.externalReference}</span></>}<span>·</span>{fmtDate(p.plannedStart)} – {fmtDate(p.plannedEnd)}</span>}
-        actions={d.permissions.canCreateTask && <ButtonLink href={`/tasks/new?projectId=${p.id}`} variant="primary" icon={<Plus className="h-4 w-4" />}>New task</ButtonLink>}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {d.permissions.canManage && <Button variant="outline" icon={<Pencil className="h-4 w-4" />} onClick={() => setEditingHeader(true)}>Edit</Button>}
+            {can(me.data, "project.manage") && (d.permissions.canManage || ["ARCHIVED", "CANCELLED"].includes(p.state)) && (
+              <DeleteAction
+                path={`/projects/${p.id}`}
+                what={`project ${p.code}`}
+                variant="outline"
+                size="md"
+                description={`"${p.name}" and its ${d.tasks.length} task${d.tasks.length === 1 ? "" : "s"} are removed from lists. History and the audit log keep the record.`}
+                invalidate={["/projects", "/tasks", "/lookups", "/dashboard"]}
+                onDeleted={() => router.push("/projects")}
+              />
+            )}
+            {d.permissions.canCreateTask && <ButtonLink href={`/tasks/new?projectId=${p.id}`} variant="primary" icon={<Plus className="h-4 w-4" />}>New task</ButtonLink>}
+          </div>
+        }
       />
+      {editingHeader && <ProjectFormDialog project={p} onClose={() => setEditingHeader(false)} />}
       {p.state === "ARCHIVED" && <div className="mb-4"><Notice tone="slate">Archived {p.archivedAt ? fmtDate(p.archivedAt) : ""}. Read access is preserved; unarchive before making changes.</Notice></div>}
       {p.state === "ON_HOLD" && <div className="mb-4"><Notice tone="amber">This project is on hold.</Notice></div>}
       <Card>

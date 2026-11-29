@@ -178,8 +178,8 @@ class WorkLogTest extends TestCase
         $people = array_values(array_unique(array_column($team->json('items'), 'employeeId')));
         $this->assertEqualsCanonicalizing([$this->emp('ali'), $this->emp('fatima'), $this->emp('usman'), $this->emp('hira')], $people);
         $this->assertSame([], $this->getApi('/worklogs')->json('items')); // the manager has none of their own
-        // The owner has no work-log review capability.
-        $this->assertApiError($this->as('ayesha')->getApi('/worklogs?scope=team'), 403, 'FORBIDDEN');
+        // The owner holds every permission, work-log review included.
+        $this->as('ayesha')->getApi('/worklogs?scope=team')->assertOk()->assertJsonPath('canReview', true);
     }
 
     public function test_work_log_decisions_and_nobody_reviews_their_own(): void
@@ -189,7 +189,6 @@ class WorkLogTest extends TestCase
 
         $this->assertApiError($this->as('ali')->postApi("/worklogs/{$log->id}/decision", ['decision' => 'APPROVE']), 403, 'FORBIDDEN');
         $this->assertApiError($this->as('zara')->postApi("/worklogs/{$log->id}/decision", ['decision' => 'APPROVE']), 403, 'FORBIDDEN');
-        $this->assertApiError($this->as('ayesha')->postApi("/worklogs/{$log->id}/decision", ['decision' => 'APPROVE']), 403, 'FORBIDDEN');
 
         $this->as('hamza');
         $this->assertApiError($this->postApi("/worklogs/{$log->id}/decision", ['decision' => 'MAYBE']), 400, 'VALIDATION_ERROR');

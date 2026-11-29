@@ -4,11 +4,12 @@ namespace App\Models;
 
 use App\Domain\Workforce\Concerns\StoresPlainDates;
 use App\Models\Concerns\BelongsToOrganization;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 /** Effective-dated shift template in an IANA timezone; may cross midnight. */
 class ShiftTemplate extends BaseModel
 {
-    use BelongsToOrganization, StoresPlainDates;
+    use BelongsToOrganization, StoresPlainDates, SoftDeletes;
 
     /** DATE columns kept as plain YYYY-MM-DD text (see StoresPlainDates). */
     public const PLAIN_DATES = ['effective_from', 'effective_to'];

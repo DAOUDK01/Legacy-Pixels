@@ -186,7 +186,7 @@ final class PayrollRuns
 
             $approval = PayrollApproval::query()->where('run_id', $run->id)->first();
             $lines = PayrollLine::query()->where('run_id', $run->id)->get();
-            $employees = Employee::query()->whereIn('id', $lines->pluck('employee_id'))->get()->keyBy('id');
+            $employees = Employee::withTrashed()->whereIn('id', $lines->pluck('employee_id'))->get()->keyBy('id');
             $currency = $run->totals['currency'] ?? $period->currency;
             $rows = [[$watermark], ['employee_code', 'employee', 'gross', 'deductions', 'net', 'currency', 'approval_id', 'input_hash']];
             foreach ($lines->sortBy(fn (PayrollLine $l) => $employees[$l->employee_id]?->employee_code ?? '') as $line) {

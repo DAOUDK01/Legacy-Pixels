@@ -24,7 +24,6 @@ class PayrollLifecycleTest extends PayrollTestCase
         $run = $this->id('run-1');
         $this->assertApiError($this->as('omar')->postApi("/payroll-runs/$run/exports"), 409, 'INVALID_TRANSITION'); // still under review
         $this->lockRun1();
-        $this->assertApiError($this->as('ayesha')->postApi("/payroll-runs/$run/exports"), 403, 'FORBIDDEN'); // the owner approves, payroll exports
         $this->assertApiError($this->as('ali')->postApi("/payroll-runs/$run/exports"), 403, 'FORBIDDEN');
         $this->assertSame(0, PayrollExport::query()->where('run_id', $run)->count());
     }

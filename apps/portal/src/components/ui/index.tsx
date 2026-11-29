@@ -259,10 +259,10 @@ export function Dialog({ open, onClose, title, description, children, footer, si
  * destructive actions require a reason and confirmation).
  */
 export function ConfirmDialog({
-  open, onClose, onConfirm, title, description, confirmLabel = "Confirm", tone = "primary", requireReason, reasonLabel = "Reason", loading, error, children,
+  open, onClose, onConfirm, title, description, confirmLabel = "Confirm", tone = "primary", requireReason, optionalReason, reasonLabel = "Reason", loading, error, children,
 }: {
   open: boolean; onClose: () => void; onConfirm: (reason: string) => void; title: ReactNode; description?: ReactNode; confirmLabel?: string;
-  tone?: "primary" | "danger" | "success"; requireReason?: boolean; reasonLabel?: string; loading?: boolean; error?: string | null; children?: ReactNode;
+  tone?: "primary" | "danger" | "success"; requireReason?: boolean; /** Show the reason box without requiring it. */ optionalReason?: boolean; reasonLabel?: string; loading?: boolean; error?: string | null; children?: ReactNode;
 }) {
   const [reason, setReason] = useState("");
   const [touched, setTouched] = useState(false);
@@ -297,8 +297,8 @@ export function ConfirmDialog({
     >
       <div className="space-y-4">
         {children}
-        {requireReason && (
-          <Field label={reasonLabel} required htmlFor="confirm-reason" error={touched && invalid ? "Please give a reason (at least 3 characters)." : undefined}>
+        {(requireReason || optionalReason) && (
+          <Field label={requireReason ? reasonLabel : `${reasonLabel} (optional)`} required={!!requireReason} htmlFor="confirm-reason" error={touched && invalid ? "Please give a reason (at least 3 characters)." : undefined}>
             <Textarea id="confirm-reason" value={reason} onChange={(e) => setReason(e.target.value)} invalid={touched && invalid} />
           </Field>
         )}

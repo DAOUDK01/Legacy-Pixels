@@ -11,7 +11,7 @@
 | src/lib/rbac.ts (the portal only uses it for navigation hints).
 */
 
-return [
+$config = [
 
     'labels' => [
         'OWNER' => 'Owner',
@@ -113,3 +113,21 @@ return [
         ],
     ],
 ];
+
+/*
+| The owner holds every permission in the system: its own list above plus, for every action granted
+| to any other role, that action at organization scope (the broadest scope, which subsumes team,
+| project and self grants). Computed here so a permission added to any role reaches the owner too.
+| Deterministic: the owner's own list first, then the remaining permissions sorted, no duplicates.
+*/
+$ownerExtra = [];
+foreach ($config['roles'] as $permissions) {
+    foreach ($permissions as $permission) {
+        $ownerExtra[] = explode(':', $permission)[0].':organization';
+    }
+}
+$ownerExtra = array_values(array_diff(array_unique($ownerExtra), $config['roles']['OWNER']));
+sort($ownerExtra);
+$config['roles']['OWNER'] = array_values(array_unique(array_merge($config['roles']['OWNER'], $ownerExtra)));
+
+return $config;

@@ -160,9 +160,9 @@ final class SessionService
     public static function rows(iterable $sessions): array
     {
         $sessions = collect($sessions)->values();
-        $names = Employee::query()->whereIn('id', $sessions->pluck('employee_id')->unique())->pluck('display_name', 'id');
+        $names = Employee::withTrashed()->whereIn('id', $sessions->pluck('employee_id')->unique())->pluck('display_name', 'id');
         $hosts = Device::query()->whereIn('id', $sessions->pluck('device_id')->unique())->pluck('hostname', 'id');
-        $titles = Task::query()->whereIn('id', $sessions->pluck('task_id')->filter()->unique())->pluck('title', 'id');
+        $titles = Task::withTrashed()->whereIn('id', $sessions->pluck('task_id')->filter()->unique())->pluck('title', 'id');
         $gaps = CoverageGap::query()->whereIn('session_id', $sessions->pluck('id'))->get(['session_id'])->countBy('session_id');
 
         return $sessions->map(static function (TrackingSession $s) use ($names, $hosts, $titles, $gaps) {

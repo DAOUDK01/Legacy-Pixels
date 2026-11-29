@@ -5,11 +5,12 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  Bell, ChevronDown, Globe2, LogOut, Menu, Moon, Search, ShieldCheck, Sun, UserRound, WifiOff, X, Hexagon,
+  Bell, ChevronDown, Globe2, LogOut, Menu, Moon, Search, ShieldCheck, Sun, UserRound, WifiOff, X,
 } from "lucide-react";
 import { useApiQuery, useMe } from "@/lib/api/hooks";
 import { api, API_MODE } from "@/lib/api/transport";
 import { ROLE_LABELS } from "@/lib/rbac";
+import { BrandWordmark } from "@/components/BrandWordmark";
 import type { Me, Notification } from "@/lib/types";
 import { relativeTime } from "@/lib/time";
 import { Avatar, Button, Kbd, LoadingState, cn } from "@/components/ui";
@@ -72,14 +73,9 @@ function Sidebar({ me }: { me: Me }) {
   const groups = visibleNav(me);
   return (
     <div className="flex h-full flex-col">
-      <Link href="/" className="flex h-16 items-center gap-2.5 border-b border-slate-100 px-5 dark:border-slate-800">
-        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-brand-500 to-violet-600 text-white">
-          <Hexagon className="h-4 w-4" />
-        </span>
-        <span className="leading-tight">
-          <span className="block text-sm font-semibold text-slate-900 dark:text-white">Legacy Pixels</span>
-          <span className="block text-[11px] text-slate-500">Workforce Portal</span>
-        </span>
+      <Link href="/" className="flex h-16 flex-col justify-center border-b border-slate-100 px-5 dark:border-slate-800" aria-label="Legacy Pixels Workforce: home">
+        <BrandWordmark size="sm" tagline className="text-slate-900 dark:text-white" />
+        <span className="sr-only">Workforce Portal</span>
       </Link>
       <nav aria-label="Primary" className="flex-1 overflow-y-auto px-3 py-4">
         {groups.map((g) => (
@@ -124,6 +120,9 @@ function Topbar({ me, onMenu }: { me: Me; onMenu: () => void }) {
       <button aria-label="Open navigation" onClick={onMenu} className="rounded-md p-2 text-slate-600 hover:bg-slate-100 lg:hidden">
         <Menu className="h-5 w-5" />
       </button>
+      <Link href="/" className="hidden shrink-0 sm:block lg:hidden" aria-label="Legacy Pixels Workforce: home">
+        <BrandWordmark size="sm" className="text-slate-900 dark:text-white" />
+      </Link>
       <GlobalSearch />
       <div className="ml-auto flex items-center gap-1 sm:gap-2">
         <span className="hidden items-center gap-1.5 rounded-md px-2 py-1 text-xs text-slate-500 md:flex" title="Organization timezone">

@@ -24,7 +24,7 @@ class CompensationController extends Controller
 
         $today = Tz::today();
         $profiles = CompensationProfile::query()->get();
-        $employees = Employee::query()->whereIn('id', $profiles->pluck('employee_id')->unique())->get()->keyBy('id');
+        $employees = Employee::withTrashed()->whereIn('id', $profiles->pluck('employee_id')->unique())->get()->keyBy('id');
         $rows = $profiles->map(function (CompensationProfile $profile) use ($employees, $today) {
             $employee = $employees->get($profile->employee_id);
             $from = $profile->effective_from?->toDateString();

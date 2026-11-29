@@ -2,14 +2,20 @@
 
 namespace App\Http\Controllers\V1\People;
 
+use App\Domain\People\AccessControl;
 use App\Domain\People\Directory;
 use App\Domain\People\Teams;
 use App\Http\Controllers\Controller;
 use App\Models\Employee;
+use App\Models\Invitation;
+use App\Models\RoleAssignment;
+use App\Models\ShiftAssignment;
 use App\Models\Team;
+use App\Models\TeamMembership;
 use App\Support\Api;
 use App\Support\Audit;
 use App\Support\Authz;
+use App\Support\Ctx;
 use App\Support\Versioning;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -112,6 +118,67 @@ class TeamController extends Controller
         });
 
         return response()->json(Teams::dto($team->refresh()));
+    }
+
+    /**
+     * DELETE /teams/{id} {reason?} — soft delete. Members move to no team (their primary team is cleared
+     * and memberships end), team-scoped role assignments and the team's shift assignments end, and the
+     * team's manager loses the visibility it gave. History keeps resolving the team by id.
+     */
+    public function destroy(Request $request, string $id): JsonResponse
+    {
+        Authz::require('team.manage');
+        $data = Api::input($request, ['reason' => 'nullable|string|max:1000']);
+        $reason = trim((string) ($data['reason'] ?? ''));
+
+        DB::transaction(function () use ($request, $id, $reason): void {
+            $team = Team::query()->lockForUpdate()->find($id);
+            if ($team === null) {
+                Api::notFound('Team not found.');
+            }
+            Versioning::check($request, $team);
+            $today = now()->toDateString();
+            $yesterday = now()->subDay()->toDateString();
+            $memberIds = $team->memberIds();
+
+            $membershipsEnded = TeamMembership::query()->where('team_id', $team->id)
+                ->where(fn ($q) => $q->whereNull('effective_to')->orWhereDate('effective_to', '>=', $today))
+                ->update(['effective_to' => $yesterday, 'updated_at' => now()]);
+            $moved = Employee::query()->where('team_id', $team->id)->lockForUpdate()->get();
+            foreach ($moved as $employee) {
+                $employee->team_id = null;
+                Versioning::bump($employee);
+                $employee->save();
+            }
+            $rolesEnded = 0;
+            RoleAssignment::query()->where('scope_type', 'team')->where('scope_id', $team->id)
+                ->where(fn ($q) => $q->whereNull('valid_to')->orWhereDate('valid_to', '>=', $today))
+                ->lockForUpdate()->get()
+                ->each(function (RoleAssignment $assignment) use (&$rolesEnded): void {
+                    AccessControl::endNow($assignment);
+                    $rolesEnded++;
+                });
+            // Future team shift assignments are removed; current ones end yesterday (past days keep their schedule).
+            ShiftAssignment::query()->where('team_id', $team->id)->whereDate('effective_from', '>', $today)->delete();
+            $shiftsEnded = ShiftAssignment::query()->where('team_id', $team->id)
+                ->where(fn ($q) => $q->whereNull('effective_to')->orWhereDate('effective_to', '>=', $today))
+                ->update(['effective_to' => $yesterday, 'updated_at' => now()]);
+            Invitation::query()->where('team_id', $team->id)->where('status', 'PENDING')->update(['team_id' => null, 'updated_at' => now()]);
+
+            $team->delete();
+            Audit::log('team.delete', 'Team', $team->id, [
+                'reason' => $reason !== '' ? $reason : null,
+                'before' => ['name' => $team->name, 'managerEmployeeId' => $team->manager_employee_id, 'memberIds' => $memberIds],
+                'after' => [
+                    'deleted' => true, 'membershipsEnded' => $membershipsEnded, 'employeesMoved' => $moved->count(),
+                    'roleAssignmentsEnded' => $rolesEnded, 'shiftAssignmentsEnded' => $shiftsEnded,
+                ],
+            ]);
+            // Visibility derived from team management was memoized for this request.
+            Ctx::get()->memo = [];
+        });
+
+        return response()->json(['ok' => true]);
     }
 
     private function nameTaken(string $name, ?string $exceptId = null): bool

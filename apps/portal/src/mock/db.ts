@@ -61,6 +61,10 @@ export interface MockDb {
   deviceCredentials?: Record<string, string>;
   /** Accepted agent event ids and next expected sequence per device (dedupe + gap detection). */
   agentIngest?: Record<string, { eventIds: string[]; nextSeq: number }>;
+  /** Soft-deleted employees: hidden from the directory, pickers and profile lookups. */
+  deletedEmployeeIds?: string[];
+  /** Owner-granted extra permissions (capability grants). */
+  capabilityGrants?: T.CapabilityGrant[];
   /** Per-user notification preferences (section 15). */
   notificationPrefs?: Record<string, T.NotificationPreferences>;
 }

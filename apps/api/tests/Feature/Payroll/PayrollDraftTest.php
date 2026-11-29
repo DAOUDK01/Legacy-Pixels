@@ -96,7 +96,7 @@ class PayrollDraftTest extends PayrollTestCase
 
     public function test_draft_generation_guards(): void
     {
-        $this->assertApiError($this->as('ayesha')->postApi('/payroll-runs', ['periodId' => $this->open->id]), 403, 'FORBIDDEN'); // the owner approves, never prepares
+        $this->assertApiError($this->as('ali')->postApi('/payroll-runs', ['periodId' => $this->open->id]), 403, 'FORBIDDEN'); // no payroll.prepare
         $this->as('omar');
         $this->assertApiError($this->postApi('/payroll-runs', []), 400, 'VALIDATION_ERROR')->assertJsonPath('fieldErrors.periodId', 'Choose a payroll period.');
         $this->assertApiError($this->postApi('/payroll-runs', ['periodId' => (string) Str::uuid7()]), 400, 'VALIDATION_ERROR');

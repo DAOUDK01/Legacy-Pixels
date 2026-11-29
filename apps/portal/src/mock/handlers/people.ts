@@ -37,7 +37,7 @@ function toRow(db: MockDb, e: T.Employee): DirectoryRow {
 }
 
 function findEmployee(req: MockReq, id: string): T.Employee {
-  const e = req.db.employees.find((x) => x.id === id);
+  const e = req.db.employees.find((x) => x.id === id && !req.db.deletedEmployeeIds?.includes(x.id));
   if (!e || !canSeeEmployee(req.db, req.me, "employee.read", id)) fail(404, "NOT_FOUND", "Employee not found.");
   return e!;
 }
@@ -130,6 +130,7 @@ export const peopleRoutes = [
     const { q, team, status } = req.query;
     const rows = req.db.employees
       .filter((e) => vis === "all" || vis.has(e.id))
+      .filter((e) => !req.db.deletedEmployeeIds?.includes(e.id))
       .filter((e) => !team || e.teamId === team)
       .filter((e) => !status || e.employmentStatus === status)
       .filter((e) => matchesSearch(q, e.displayName, e.employeeCode, e.title, e.workEmail))
@@ -168,18 +169,24 @@ export const peopleRoutes = [
     const hr = can(req.me, "employee.manage");
     if (!self && !hr) fail(403, "FORBIDDEN", "You can't edit this profile.");
     const selfFields = ["workPhone"];
-    const hrFields = ["workPhone", "title", "teamId", "managerId", "displayName", "workEmail"];
+    const hrFields = ["workPhone", "title", "teamId", "managerId", "displayName", "workEmail", "startDate", "endDate"];
     const allowed = hr ? hrFields : selfFields;
     const unknown = Object.keys(req.body).filter((k) => !allowed.includes(k));
     if (unknown.length) validation(Object.fromEntries(unknown.map((k) => [k, "This field can't be changed here."])), "Some fields are controlled and need HR approval.");
     if (req.body.workPhone !== undefined && !/^[+0-9 ()-]{6,20}$/.test(req.body.workPhone)) validation({ workPhone: "Enter a valid phone number." });
     if (req.body.managerId && req.body.managerId === e.id) validation({ managerId: "An employee can't manage themselves." });
+    if (req.body.displayName !== undefined && !String(req.body.displayName ?? "").trim()) validation({ displayName: "Display name is required." });
+    if (req.body.workEmail !== undefined && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(req.body.workEmail ?? ""))) validation({ workEmail: "Enter a valid work email." });
+    const nextStart = req.body.startDate ?? e.startDate;
+    const nextEnd = req.body.endDate === undefined ? e.endDate : req.body.endDate;
+    if (nextEnd && nextStart && nextEnd < nextStart) validation({ [req.body.endDate !== undefined ? "endDate" : "startDate"]: "The end date must be on or after the start date." });
+    for (const k of ["teamId", "managerId", "endDate"]) if (req.body[k] === null || req.body[k] === "") req.body[k] = undefined;
     const before: Record<string, unknown> = {};
     for (const k of Object.keys(req.body)) before[k] = (e as unknown as Record<string, unknown>)[k];
     Object.assign(e, req.body);
-    if (req.body.teamId) {
+    if ("teamId" in req.body) {
       for (const t of req.db.teams) t.memberIds = t.memberIds.filter((m) => m !== e.id);
-      req.db.teams.find((t) => t.id === req.body.teamId)?.memberIds.push(e.id);
+      if (req.body.teamId) req.db.teams.find((t) => t.id === req.body.teamId)?.memberIds.push(e.id);
     }
     bump(e);
     audit(req, "employee.update", "Employee", e.id, { before, after: req.body });
@@ -224,6 +231,29 @@ export const peopleRoutes = [
     return toRow(req.db, e);
   }),
 
+  /** Soft delete: hides the employee, removes them from teams and deactivates their sign-in. */
+  route("DELETE", "/employees/:id", (req) => {
+    requirePerm(req.me, "employee.manage");
+    const e = findEmployee(req, req.params.id);
+    if (isSelf(req, e.id)) fail(422, "POLICY_BLOCKED", "You can't delete your own employee record.");
+    if (e.userId && rolesForUser(req.db, e.userId).includes("OWNER")) fail(422, "POLICY_BLOCKED", "The owner can't be deleted.");
+    const reason = String(req.body?.reason ?? "").trim() || "Employee record deleted";
+    revokeAccess(req, e, reason);
+    e.employmentStatus = "OFFBOARDED";
+    e.endDate = e.endDate ?? new Date().toISOString().slice(0, 10);
+    for (const t of req.db.teams) {
+      t.memberIds = t.memberIds.filter((m) => m !== e.id);
+      if (t.managerEmployeeId === e.id) t.managerEmployeeId = undefined;
+    }
+    e.teamId = undefined;
+    const u = req.db.users.find((x) => x.id === e.userId);
+    if (u) u.status = "SUSPENDED";
+    req.db.deletedEmployeeIds = [...(req.db.deletedEmployeeIds ?? []), e.id];
+    bump(e);
+    audit(req, "employee.delete", "Employee", e.id, { reason: req.body?.reason, before: { displayName: e.displayName, employeeCode: e.employeeCode } });
+    return { ok: true };
+  }),
+
   route("GET", "/employees/:id/offboarding", (req) => {
     if (!canManagePeople(req)) fail(403, "FORBIDDEN", "Offboarding is managed by HR and administrators.");
     return offboarding(req, findEmployee(req, req.params.id));
@@ -260,6 +290,44 @@ export const peopleRoutes = [
     req.db.assets.push(a);
     audit(req, "asset.create", "Asset", a.id);
     return assetRow(req, a);
+  }),
+
+  route("PATCH", "/assets/:id", (req) => {
+    requirePerm(req.me, "asset.manage");
+    const a = req.db.assets.find((x) => x.id === req.params.id);
+    if (!a) fail(404, "NOT_FOUND", "Asset not found.");
+    checkVersion(req, a!);
+    const { assetTag, serial, type, model, condition, referenceDate } = req.body as Partial<T.Asset>;
+    const errs: Record<string, string> = {};
+    if (assetTag !== undefined) {
+      if (!String(assetTag).trim()) errs.assetTag = "Asset tag is required.";
+      else if (req.db.assets.some((x) => x.id !== a!.id && x.assetTag.toLowerCase() === String(assetTag).trim().toLowerCase())) errs.assetTag = "This asset tag already exists.";
+    }
+    if (serial !== undefined && !String(serial).trim()) errs.serial = "Serial is required.";
+    if (type !== undefined && !String(type).trim()) errs.type = "Type is required.";
+    if (model !== undefined && !String(model).trim()) errs.model = "Model is required.";
+    if (condition !== undefined && !["NEW", "GOOD", "FAIR", "DAMAGED"].includes(condition)) errs.condition = "Choose a condition.";
+    if (Object.keys(errs).length) validation(errs);
+    const before = { assetTag: a!.assetTag, serial: a!.serial, type: a!.type, model: a!.model, condition: a!.condition, referenceDate: a!.referenceDate };
+    if (assetTag !== undefined) a!.assetTag = String(assetTag).trim();
+    if (serial !== undefined) a!.serial = String(serial).trim();
+    if (type !== undefined) a!.type = String(type).trim();
+    if (model !== undefined) a!.model = String(model).trim();
+    if (condition !== undefined) a!.condition = condition;
+    if (referenceDate !== undefined) a!.referenceDate = referenceDate || undefined;
+    bump(a!);
+    audit(req, "asset.update", "Asset", a!.id, { before, after: req.body });
+    return assetRow(req, a!);
+  }),
+
+  route("DELETE", "/assets/:id", (req) => {
+    requirePerm(req.me, "asset.manage");
+    const a = req.db.assets.find((x) => x.id === req.params.id);
+    if (!a) fail(404, "NOT_FOUND", "Asset not found.");
+    if (a!.assignedEmployeeId && ["ASSIGNED", "RETURN_REQUESTED"].includes(a!.state)) fail(409, "INVALID_TRANSITION", "This asset is assigned to someone. Record its return before deleting it.");
+    req.db.assets = req.db.assets.filter((x) => x.id !== a!.id);
+    audit(req, "asset.delete", "Asset", a!.id, { reason: req.body?.reason, before: { assetTag: a!.assetTag, model: a!.model } });
+    return { ok: true };
   }),
 
   route("POST", "/assets/:id/assignments", (req) => {
