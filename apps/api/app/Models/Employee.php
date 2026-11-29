@@ -3,12 +3,13 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToOrganization;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /** Employee record. Never cascade-deleted: historical evidence keeps its attribution. */
 class Employee extends BaseModel
 {
-    use BelongsToOrganization;
+    use BelongsToOrganization, SoftDeletes;
 
     protected $table = 'employees';
 

@@ -68,6 +68,16 @@ class TaskController extends Controller
         return response()->json($task->toApi());
     }
 
+    /** DELETE /tasks/{id} {reason?} — soft delete. */
+    public function destroy(Request $request, string $id): JsonResponse
+    {
+        $data = Api::input($request, ['reason' => 'nullable|string|max:2000']);
+        $reason = trim((string) ($data['reason'] ?? ''));
+        DB::transaction(fn () => TaskService::delete($id, $reason !== '' ? $reason : null, Versioning::ifMatch($request)));
+
+        return response()->json(['ok' => true]);
+    }
+
     public function transition(Request $request, string $id): JsonResponse
     {
         $data = Api::input($request, [

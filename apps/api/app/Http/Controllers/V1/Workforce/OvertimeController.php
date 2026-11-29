@@ -39,7 +39,7 @@ class OvertimeController extends Controller
         }
         $rows = $query->orderByDesc('created_at')->orderByDesc('id')->get();
         $names = Access::names($rows->pluck('employee_id'));
-        $titles = Task::query()->whereIn('id', $rows->pluck('task_id')->filter()->unique()->values())->pluck('title', 'id')->all();
+        $titles = Task::withTrashed()->whereIn('id', $rows->pluck('task_id')->filter()->unique()->values())->pluck('title', 'id')->all();
 
         return response()->json($rows->map(fn (OvertimeRequest $o) => $this->overtime->row($o, $names, $titles))->values()->all());
     }

@@ -44,7 +44,7 @@ class PayslipController extends Controller
             Audit::log('payslip.read', 'Payslip', $payslip->id);
         }
         $approval = PayrollApproval::query()->where('run_id', $payslip->run_id)->whereKey($payslip->approval_id)->first();
-        $employee = Employee::query()->find($payslip->employee_id);
+        $employee = Employee::withTrashed()->find($payslip->employee_id);
 
         return response()->json(array_filter([
             'payslip' => $payslip->toApi(),

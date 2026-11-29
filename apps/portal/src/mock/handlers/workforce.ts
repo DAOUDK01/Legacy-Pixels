@@ -522,6 +522,41 @@ export const workforceRoutes = [
     return s;
   }),
 
+  route("DELETE", "/shifts/:id", (req) => {
+    requirePerm(req.me, "shift.manage");
+    const s = req.db.shiftTemplates.find((x) => x.id === req.params.id);
+    if (!s) fail(404, "NOT_FOUND", "Shift template not found.");
+    req.db.shiftTemplates = req.db.shiftTemplates.filter((x) => x.id !== s!.id);
+    audit(req, "shift.delete", "ShiftTemplate", s!.id, { reason: req.body?.reason, before: { name: s!.name } });
+    return { ok: true };
+  }),
+
+  route("PATCH", "/holidays/:id", (req) => {
+    requirePerm(req.me, "shift.manage");
+    const h = req.db.holidays.find((x) => x.id === req.params.id);
+    if (!h) fail(404, "NOT_FOUND", "Holiday not found.");
+    const { date, name } = req.body as { date?: string; name?: string };
+    const fe: Record<string, string> = {};
+    if (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date)) fe.date = "Pick a date.";
+    if (name !== undefined && !String(name).trim()) fe.name = "Name the holiday.";
+    if (date && req.db.holidays.some((x) => x.id !== h!.id && x.date === date)) fe.date = "A holiday already exists on this date.";
+    if (Object.keys(fe).length) validation(fe);
+    const before = { date: h!.date, name: h!.name };
+    if (date !== undefined) h!.date = date;
+    if (name !== undefined) h!.name = String(name).trim();
+    audit(req, "holiday.update", "Holiday", h!.id, { before: { ...before }, after: { date: h!.date, name: h!.name } });
+    return h;
+  }),
+
+  route("DELETE", "/holidays/:id", (req) => {
+    requirePerm(req.me, "shift.manage");
+    const h = req.db.holidays.find((x) => x.id === req.params.id);
+    if (!h) fail(404, "NOT_FOUND", "Holiday not found.");
+    req.db.holidays = req.db.holidays.filter((x) => x.id !== h!.id);
+    audit(req, "holiday.delete", "Holiday", h!.id, { reason: req.body?.reason, before: { date: h!.date, name: h!.name } });
+    return { ok: true };
+  }),
+
   route("GET", "/holidays", (req) => req.db.holidays.slice().sort((a, b) => a.date.localeCompare(b.date))),
 
   route("POST", "/holidays", (req) => {

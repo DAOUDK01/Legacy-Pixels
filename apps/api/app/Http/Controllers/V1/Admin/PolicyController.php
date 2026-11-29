@@ -68,6 +68,67 @@ class PolicyController extends Controller
         return response()->json(Policies::dto($policy));
     }
 
+    /**
+     * PATCH /policies/{id} — edit a DRAFT version's title, summary, config or effective date. Submitted
+     * and approved versions are immutable (an approved policy changes through a new version).
+     */
+    public function update(Request $request, string $id): JsonResponse
+    {
+        $this->requireDrafter("You can't edit policies.");
+        $data = Api::input($request, [
+            'title' => 'sometimes|required|string|max:200',
+            'summary' => 'sometimes|required|string|max:4000',
+            'config' => 'nullable|array',
+            'effectiveFrom' => 'sometimes|required|date_format:Y-m-d',
+        ], [
+            'title.required' => 'Title is required.',
+            'summary.required' => 'Summary is required.',
+            'effectiveFrom.required' => 'Effective date is required.',
+            'effectiveFrom.date_format' => 'Use a date like 2026-01-31.',
+        ]);
+        if ($request->json()->all() === []) {
+            Api::validation([], 'No changes were provided.');
+        }
+        $changes = [];
+        if (array_key_exists('title', $data)) {
+            $changes['title'] = trim($data['title']);
+        }
+        if (array_key_exists('summary', $data)) {
+            $changes['summary'] = trim($data['summary']);
+        }
+        if (array_key_exists('effectiveFrom', $data)) {
+            $changes['effectiveFrom'] = $data['effectiveFrom'];
+        }
+        if (array_key_exists('config', $data)) {
+            $config = is_array($data['config']) ? array_map(static fn ($v) => $v === null ? '' : $v, $data['config']) : [];
+            if ($errors = Policies::configErrors($config)) {
+                Api::validation($errors);
+            }
+            $changes['config'] = $config;
+        }
+        foreach (['title', 'summary'] as $key) {
+            if (array_key_exists($key, $changes) && $changes[$key] === '') {
+                Api::validation([$key => ucfirst($key).' is required.']);
+            }
+        }
+
+        return response()->json(Policies::dto(Policies::update($id, $changes), Lookup::employeeNames()));
+    }
+
+    /**
+     * DELETE /policies/{id} {reason?} — soft-delete a DRAFT or PENDING_APPROVAL version. Approved and
+     * superseded versions are history: they are replaced by approving a new version, never deleted.
+     */
+    public function destroy(Request $request, string $id): JsonResponse
+    {
+        $this->requireDrafter("You can't delete policies.");
+        $data = Api::input($request, ['reason' => 'nullable|string|max:1000']);
+        $reason = trim((string) ($data['reason'] ?? ''));
+        Policies::delete($id, $reason !== '' ? $reason : null);
+
+        return response()->json(['ok' => true]);
+    }
+
     public function submit(Request $request, string $id): JsonResponse
     {
         $this->requireDrafter("You can't submit policies.");

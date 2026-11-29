@@ -14,7 +14,7 @@ import {
 const TABS: { value: string; label: string; visible: (me: Me) => boolean }[] = [
   { value: "organization", label: "Organization", visible: (me) => can(me, "admin.settings") || can(me, "policy.read") },
   { value: "teams", label: "Teams", visible: (me) => can(me, "team.manage") },
-  { value: "roles", label: "Roles & invitations", visible: (me) => can(me, "role.assign") || can(me, "user.invite") },
+  { value: "roles", label: "People, roles & permissions", visible: (me) => can(me, "role.assign") || can(me, "user.invite") },
   { value: "policies", label: "Policies", visible: (me) => can(me, "policy.read") },
   { value: "devices", label: "Devices & agents", visible: (me) => can(me, "device.read") },
   { value: "storage", label: "Storage & media", visible: (me) => can(me, "media.health.read") || can(me, "admin.settings") },

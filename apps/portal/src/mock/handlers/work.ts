@@ -331,6 +331,21 @@ const projectRoutes = [
     return p;
   }),
 
+  /** Soft delete (removes the project and its tasks from every list). */
+  route("DELETE", "/projects/:id", (req) => {
+    const { db } = req;
+    const p = getProject(db, req.params.id);
+    if (!canSeeProject(req, p)) fail(404, "NOT_FOUND", "Project not found.");
+    requirePerm(req.me, "project.manage");
+    if (!canManageProject(req, p)) fail(403, "FORBIDDEN", "Only the project manager or the owner can delete this project.");
+    const taskIds = new Set(db.tasks.filter((t) => t.projectId === p.id).map((t) => t.id));
+    db.tasks = db.tasks.filter((t) => !taskIds.has(t.id));
+    for (const t of db.tasks) t.dependencyIds = t.dependencyIds.filter((d) => !taskIds.has(d));
+    db.projects = db.projects.filter((x) => x.id !== p.id);
+    audit(req, "project.delete", "Project", p.id, { reason: req.body?.reason, before: { name: p.name, code: p.code, tasks: taskIds.size } });
+    return { ok: true };
+  }),
+
   route("POST", "/projects/:id/transitions", (req) => {
     const { db, body } = req;
     const p = getProject(db, req.params.id);
@@ -558,6 +573,19 @@ const taskRoutes = [
     });
     void me;
     return t;
+  }),
+
+  /** Soft delete of a single task. */
+  route("DELETE", "/tasks/:id", (req) => {
+    const { db } = req;
+    const t = getTask(req, req.params.id);
+    requirePerm(req.me, "task.manage");
+    if (!canManageTask(req, t)) fail(403, "FORBIDDEN", "Only the project manager or the owner can delete this task.");
+    db.tasks = db.tasks.filter((x) => x.id !== t.id);
+    for (const o of db.tasks) o.dependencyIds = o.dependencyIds.filter((d) => d !== t.id);
+    refreshCounts(db);
+    audit(req, "task.delete", "Task", t.id, { reason: req.body?.reason, before: { title: t.title, state: t.state } });
+    return { ok: true };
   }),
 
   route("POST", "/tasks/:id/transitions", (req) => {

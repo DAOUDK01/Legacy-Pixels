@@ -2,7 +2,7 @@
  * Administration, identity admin, policies, audit and reports (sections 3, 4, 15, 16, 17, 19, 30).
  */
 import type * as T from "@/lib/types";
-import { can, PRIVILEGED_ROLES, scopeOf } from "@/lib/rbac";
+import { ALL_PERMISSIONS, can, PRIVILEGED_ROLES, scopeOf } from "@/lib/rbac";
 import { addDays, businessDate, weekday, zonedToUtc } from "@/lib/time";
 import { toCsv } from "@/lib/csv";
 import { buildPdf, bytesToBase64 } from "@/lib/pdf";
@@ -24,6 +24,13 @@ const orgBase = (db: MockDb) => {
   const now = nowIso();
   return { organizationId: db.organization.id, createdAt: now, updatedAt: now, version: 1 };
 };
+
+function grantStatus(g: T.CapabilityGrant, today: string): NonNullable<T.CapabilityGrant["status"]> {
+  if (g.revokedAt) return "REVOKED";
+  if (g.validTo && g.validTo < today) return "EXPIRED";
+  if (g.validFrom > today) return "SCHEDULED";
+  return "ACTIVE";
+}
 
 /* ------------------------------------------------------------ admin derived data */
 
@@ -482,6 +489,69 @@ export const adminRoutes = [
     return t;
   }),
 
+  /** Soft delete: members become "no team"; shift templates drop the team. */
+  route("DELETE", "/teams/:id", (req) => {
+    requirePerm(req.me, "team.manage");
+    const t = req.db.teams.find((x) => x.id === req.params.id);
+    if (!t) fail(404, "NOT_FOUND", "Team not found.");
+    for (const e of req.db.employees) if (e.teamId === t!.id) e.teamId = undefined;
+    for (const sh of req.db.shiftTemplates) sh.assignedTeamIds = sh.assignedTeamIds.filter((x) => x !== t!.id);
+    req.db.teams = req.db.teams.filter((x) => x.id !== t!.id);
+    audit(req, "team.delete", "Team", t!.id, { reason: req.body?.reason, before: { name: t!.name, members: t!.memberIds.length } });
+    return { ok: true };
+  }),
+
+  /* ---------------------------------------- capability grants (owner only) */
+  route("GET", "/capability-grants", (req) => {
+    if (!req.me.roles.includes("OWNER")) fail(403, "FORBIDDEN", "Only the owner can manage capability grants.");
+    const today = new Date().toISOString().slice(0, 10);
+    const items = [...(req.db.capabilityGrants ?? [])]
+      .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))
+      .map((g) => ({
+        ...g,
+        userName: req.db.employees.find((e) => e.userId === g.userId)?.displayName ?? req.db.users.find((u) => u.id === g.userId)?.email ?? g.userId,
+        status: grantStatus(g, today),
+      }));
+    return { items, permissions: ALL_PERMISSIONS };
+  }),
+  route("POST", "/capability-grants", (req) => {
+    if (!req.me.roles.includes("OWNER")) fail(403, "FORBIDDEN", "Only the owner can manage capability grants.");
+    const { userId, permission, validFrom, validTo, reason, emergency } = req.body as { userId?: string; permission?: string; validFrom?: string; validTo?: string; reason?: string; emergency?: boolean };
+    const today = new Date().toISOString().slice(0, 10);
+    const errs: Record<string, string> = {};
+    const user = req.db.users.find((u) => u.id === userId);
+    if (!user) errs.userId = "Choose a person.";
+    else if (user.status !== "ACTIVE") errs.userId = "Capabilities can only be granted to active accounts.";
+    if (!permission || !ALL_PERMISSIONS.includes(permission)) errs.permission = "Choose a known capability.";
+    if (!validFrom) errs.validFrom = "Start date is required.";
+    if (validTo && validFrom && validTo < validFrom) errs.validTo = "End date must be after the start date.";
+    else if (validTo && validTo < today) errs.validTo = "The end date must not be in the past.";
+    if (emergency && !errs.validTo) {
+      const limit = new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10);
+      if (!validTo) errs.validTo = "Emergency access must have an end date.";
+      else if (validTo > limit) errs.validTo = "Emergency access is limited to 7 days.";
+    }
+    if (!reason || reason.trim().length < 3) errs.reason = "A reason is required.";
+    if (Object.keys(errs).length) validation(errs);
+    const grants = (req.db.capabilityGrants ??= []);
+    if (grants.some((g) => g.userId === userId && g.permission === permission && !g.revokedAt && (!g.validTo || g.validTo >= today))) validation({ permission: "This person already has this capability." });
+    const g: T.CapabilityGrant = { id: uuid(), userId: userId!, permission: permission!, validFrom: validFrom!, validTo: validTo || null, reason: reason!.trim(), emergency: !!emergency, approvedBy: req.me.user.id, revokedAt: null, createdAt: nowIso() };
+    grants.push(g);
+    audit(req, emergency ? "capability.grant.emergency" : "capability.grant", "CapabilityGrant", g.id, { reason, after: { userId, permission, validFrom, validTo, emergency: !!emergency } });
+    if (emergency) notifyRole(req.db, "OWNER", { kind: "SECURITY", title: "Emergency access granted", body: `${employeeLabel(req.db, req.db.employees.find((e) => e.userId === userId)?.id)} was granted ${permission} until ${validTo}.`, href: "/admin?tab=roles", mandatory: true });
+    return { ...g, status: grantStatus(g, today) };
+  }),
+  route("POST", "/capability-grants/:id/revoke", (req) => {
+    if (!req.me.roles.includes("OWNER")) fail(403, "FORBIDDEN", "Only the owner can manage capability grants.");
+    const g = (req.db.capabilityGrants ?? []).find((x) => x.id === req.params.id);
+    if (!g) fail(404, "NOT_FOUND", "Capability grant not found.");
+    if (g!.revokedAt) fail(409, "INVALID_TRANSITION", "This capability grant is already revoked.");
+    if (!req.body.reason || String(req.body.reason).trim().length < 3) validation({ reason: "A reason is required." });
+    g!.revokedAt = nowIso();
+    audit(req, "capability.revoke", "CapabilityGrant", g!.id, { reason: req.body.reason });
+    return { ...g!, status: "REVOKED" };
+  }),
+
   /* ---------------------------------------- role assignments */
   route("GET", "/role-assignments", (req) => {
     requirePerm(req.me, "role.assign");
@@ -548,6 +618,37 @@ export const adminRoutes = [
     req.db.policies.push(p);
     audit(req, "policy.draft", "PolicyVersion", p.id);
     return { ...p, impact: impactPreview(req.db, p) };
+  }),
+  /** Edit a DRAFT version. */
+  route("PATCH", "/policies/:id", (req) => {
+    if (!can(req.me, "policy.draft") && !can(req.me, "policy.approve")) fail(403, "FORBIDDEN", "You can't edit policies.");
+    const p = req.db.policies.find((x) => x.id === req.params.id);
+    if (!p) fail(404, "NOT_FOUND", "Policy not found.");
+    if (p!.status !== "DRAFT") fail(409, "INVALID_TRANSITION", "Only drafts can be edited. Create a new version instead.");
+    const { title, summary, config, effectiveFrom } = req.body as Partial<T.PolicyVersion>;
+    const errs: Record<string, string> = {};
+    if (title !== undefined && !String(title).trim()) errs.title = "Title is required.";
+    if (summary !== undefined && !String(summary).trim()) errs.summary = "Summary is required.";
+    if (effectiveFrom !== undefined && !effectiveFrom) errs.effectiveFrom = "Effective date is required.";
+    if (config !== undefined && (typeof config !== "object" || config === null || Array.isArray(config))) errs.config = "Settings must be an object.";
+    if (Object.keys(errs).length) validation(errs);
+    const before = { title: p!.title, summary: p!.summary, config: p!.config, effectiveFrom: p!.effectiveFrom };
+    if (title !== undefined) p!.title = String(title).trim();
+    if (summary !== undefined) p!.summary = String(summary).trim();
+    if (config !== undefined) p!.config = config;
+    if (effectiveFrom !== undefined) p!.effectiveFrom = effectiveFrom;
+    audit(req, "policy.update", "PolicyVersion", p!.id, { before, after: req.body });
+    return { ...p!, impact: impactPreview(req.db, p!) };
+  }),
+  /** Discard a DRAFT or withdraw a PENDING_APPROVAL version. */
+  route("DELETE", "/policies/:id", (req) => {
+    if (!can(req.me, "policy.draft") && !can(req.me, "policy.approve")) fail(403, "FORBIDDEN", "You can't delete policies.");
+    const p = req.db.policies.find((x) => x.id === req.params.id);
+    if (!p) fail(404, "NOT_FOUND", "Policy not found.");
+    if (!["DRAFT", "PENDING_APPROVAL"].includes(p!.status)) fail(409, "INVALID_TRANSITION", "Approved and superseded versions are kept for history and can't be deleted.");
+    req.db.policies = req.db.policies.filter((x) => x.id !== p!.id);
+    audit(req, "policy.delete", "PolicyVersion", p!.id, { reason: req.body?.reason, before: { type: p!.type, version: p!.version, status: p!.status } });
+    return { ok: true };
   }),
   route("POST", "/policies/:id/submit", (req) => {
     if (!can(req.me, "policy.draft") && !can(req.me, "policy.approve")) fail(403, "FORBIDDEN", "You can't submit policies.");

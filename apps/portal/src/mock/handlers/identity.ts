@@ -287,6 +287,7 @@ export const identityRoutes = [
     const projectIds = visibleProjectIds(db, me);
     return {
       employees: db.employees
+        .filter((e) => !db.deletedEmployeeIds?.includes(e.id))
         .filter((e) => emps === "all" || emps.has(e.id) || db.projects.some((p) => (projectIds === "all" || projectIds.has(p.id)) && p.memberIds.includes(e.id)))
         .map((e) => ({ id: e.id, displayName: e.displayName, title: e.title, teamId: e.teamId, employmentStatus: e.employmentStatus, avatarColor: e.avatarColor, employeeCode: e.employeeCode })),
       teams: db.teams.map((t) => ({ id: t.id, name: t.name })),

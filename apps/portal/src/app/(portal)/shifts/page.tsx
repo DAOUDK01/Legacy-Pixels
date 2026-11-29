@@ -4,7 +4,8 @@ import { useState } from "react";
 import { CalendarPlus, Moon, Pencil, Plus } from "lucide-react";
 import { useApiMutation, useApiQuery, useLookups, useMe } from "@/lib/api/hooks";
 import type { ShiftsResponse } from "@/lib/api/workforce";
-import type { ShiftTemplate } from "@/lib/types";
+import type { Holiday, ShiftTemplate } from "@/lib/types";
+import { DeleteAction } from "@/components/DeleteAction";
 import { can } from "@/lib/rbac";
 import { businessDate, fmtDate, fmtMinutes, weekday } from "@/lib/time";
 import { ApiError } from "@/lib/api/transport";
@@ -25,7 +26,7 @@ export default function ShiftsPage() {
   const q = useApiQuery<ShiftsResponse>("/shifts");
   const manage = !!me.data && can(me.data, "shift.manage");
   const [editing, setEditing] = useState<ShiftTemplate | "new" | null>(null);
-  const [addingHoliday, setAddingHoliday] = useState(false);
+  const [holiday, setHoliday] = useState<Holiday | "new" | null>(null);
   const { data: lookups } = useLookups();
   const teamName = (id: string) => lookups?.teams.find((t) => t.id === id)?.name ?? id;
   const today = businessDate(new Date(), me.data?.organization.timezone);
@@ -37,7 +38,7 @@ export default function ShiftsPage() {
         description="Effective-dated shift templates resolve to UTC in each template's IANA timezone. Overnight shifts belong to their scheduled start date."
         actions={manage && (
           <>
-            <Button variant="outline" icon={<CalendarPlus className="h-4 w-4" />} onClick={() => setAddingHoliday(true)}>Add holiday</Button>
+            <Button variant="outline" icon={<CalendarPlus className="h-4 w-4" />} onClick={() => setHoliday("new")}>Add holiday</Button>
             <Button icon={<Plus className="h-4 w-4" />} onClick={() => setEditing("new")}>New shift template</Button>
           </>
         )}
@@ -48,7 +49,7 @@ export default function ShiftsPage() {
             <Card className="xl:col-span-2">
               <CardHeader title="Shift templates" description="Changes record a new version and audit entry; past days keep the schedule that applied then." />
               <Table>
-                <THead><tr><TH>Name</TH><TH>Hours</TH><TH>Days</TH><TH>Breaks</TH><TH>Grace</TH><TH>Teams</TH><TH>Effective</TH>{manage && <TH><span className="sr-only">Edit</span></TH>}</tr></THead>
+                <THead><tr><TH>Name</TH><TH>Hours</TH><TH>Days</TH><TH>Breaks</TH><TH>Grace</TH><TH>Teams</TH><TH>Effective</TH>{manage && <TH><span className="sr-only">Actions</span></TH>}</tr></THead>
                 <TBody>
                   {d.templates.map((s) => {
                     const overnight = s.localEnd <= s.localStart;
@@ -68,7 +69,14 @@ export default function ShiftsPage() {
                         <TD className="text-xs">{s.graceMinutes}m</TD>
                         <TD className="text-xs">{s.assignedTeamIds.length ? s.assignedTeamIds.map(teamName).join(", ") : <span className="text-slate-400">None</span>}</TD>
                         <TD className="whitespace-nowrap text-xs">{fmtDate(s.effectiveFrom)}{s.effectiveTo ? ` – ${fmtDate(s.effectiveTo)}` : " onward"}</TD>
-                        {manage && <TD><Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEditing(s)}>Edit</Button></TD>}
+                        {manage && (
+                          <TD>
+                            <div className="flex justify-end gap-1">
+                              <Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEditing(s)}>Edit</Button>
+                              <DeleteAction path={`/shifts/${s.id}`} what={`shift template ${s.name}`} description="Teams on this template no longer get it for future days. Past days keep the schedule that applied then." invalidate={["/shifts", "/attendance", "/me/attendance"]} iconOnly />
+                            </div>
+                          </TD>
+                        )}
                       </TR>
                     );
                   })}
@@ -84,16 +92,21 @@ export default function ShiftsPage() {
                       <span className="font-medium">{h.name}</span>
                       <span className="block text-xs text-slate-500">{WEEKDAYS[weekday(h.date)]}, {fmtDate(h.date)}</span>
                     </span>
-                    {h.date < today ? <Badge>Past</Badge> : <Badge tone="purple">Upcoming</Badge>}
+                    <span className="flex items-center gap-1">
+                      {h.date < today ? <Badge>Past</Badge> : <Badge tone="purple">Upcoming</Badge>}
+                      {manage && <Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} aria-label={`Edit ${h.name}`} title={`Edit ${h.name}`} onClick={() => setHoliday(h)} />}
+                      {manage && <DeleteAction path={`/holidays/${h.id}`} what={`holiday ${h.name}`} description="The day becomes a normal scheduled day again." invalidate={["/shifts", "/holidays", "/lookups", "/attendance", "/me/attendance"]} iconOnly />}
+                    </span>
                   </li>
                 ))}
+                {!d.holidays.length && <li className="px-5 py-4 text-sm text-slate-500">No holidays configured.</li>}
               </ul>
             </Card>
           </div>
         )}
       </QueryState>
       {editing && <ShiftEditor shift={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
-      {addingHoliday && <HolidayDialog onClose={() => setAddingHoliday(false)} />}
+      {holiday && <HolidayDialog holiday={holiday === "new" ? null : holiday} onClose={() => setHoliday(null)} />}
     </>
   );
 }
@@ -179,19 +192,19 @@ function ShiftEditor({ shift, onClose }: { shift: ShiftTemplate | null; onClose:
   );
 }
 
-function HolidayDialog({ onClose }: { onClose: () => void }) {
+function HolidayDialog({ holiday, onClose }: { holiday: Holiday | null; onClose: () => void }) {
   const toast = useToast();
-  const [date, setDate] = useState("");
-  const [name, setName] = useState("");
-  const m = useApiMutation("POST", "/holidays", {
+  const [date, setDate] = useState(holiday?.date ?? "");
+  const [name, setName] = useState(holiday?.name ?? "");
+  const m = useApiMutation(holiday ? "PATCH" : "POST", holiday ? `/holidays/${holiday.id}` : "/holidays", {
     invalidate: ["/shifts", "/holidays", "/lookups", "/attendance", "/me/attendance"],
     onSuccess: () => {
-      toast({ tone: "success", title: "Holiday added" });
+      toast({ tone: "success", title: holiday ? "Holiday updated" : "Holiday added" });
       onClose();
     },
   });
   return (
-    <Dialog open onClose={onClose} title="Add holiday" description="Holidays remove the day from eligible scheduled minutes." footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button loading={m.isPending} onClick={() => m.mutate({ body: { date, name } })}>Add</Button></>}>
+    <Dialog open onClose={onClose} title={holiday ? `Edit ${holiday.name}` : "Add holiday"} description="Holidays remove the day from eligible scheduled minutes." footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button loading={m.isPending} onClick={() => m.mutate({ body: { date, name } })}>{holiday ? "Save" : "Add"}</Button></>}>
       <div className="space-y-4">
         <Field label="Date" required htmlFor="hol-date" error={fieldError(m.error, "date")}><Input id="hol-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
         <Field label="Name" required htmlFor="hol-name" error={fieldError(m.error, "name")}><Input id="hol-name" value={name} onChange={(e) => setName(e.target.value)} /></Field>

@@ -75,7 +75,9 @@ final class AccessControl
         if ($ids->isEmpty()) {
             return [];
         }
-        $inactive = Employee::query()->whereIn('user_id', $ids)->where('employment_status', '!=', 'ACTIVE')->pluck('user_id')->all();
+        $inactive = Employee::withTrashed()->whereIn('user_id', $ids)
+            ->where(fn ($q) => $q->where('employment_status', '!=', 'ACTIVE')->orWhereNotNull('deleted_at'))
+            ->pluck('user_id')->all();
 
         return $ids->reject(static fn (string $id) => in_array($id, $inactive, true))->values()->all();
     }

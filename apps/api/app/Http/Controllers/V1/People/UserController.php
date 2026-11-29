@@ -22,7 +22,7 @@ class UserController extends Controller
     {
         Authz::require('role.assign');
         $users = User::query()->get();
-        $employees = Employee::query()->whereIn('user_id', $users->pluck('id'))->get()->keyBy('user_id');
+        $employees = Employee::withTrashed()->whereIn('user_id', $users->pluck('id'))->get()->keyBy('user_id');
         $roles = Directory::rolesByUser($users->pluck('id')->all());
 
         $items = $users->map(function (User $user) use ($employees, $roles): array {

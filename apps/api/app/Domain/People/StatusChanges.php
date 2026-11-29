@@ -6,6 +6,8 @@ use App\Models\Asset;
 use App\Models\AuthSession;
 use App\Models\Device;
 use App\Models\Employee;
+use App\Models\Invitation;
+use App\Models\TeamMembership;
 use App\Models\TrackingSession;
 use App\Models\User;
 use App\Support\Api;
@@ -133,6 +135,51 @@ final class StatusChanges
         } else {
             Notifier::role('OWNER', 'SECURITY', $ownerNotice[0], $ownerNotice[1], $ownerNotice[2], true);
         }
+    }
+
+    /**
+     * Soft-delete an employee record (employee.manage). Never yourself, never an owner. The account is
+     * closed first exactly like an offboarding — sessions, device keys and tracking stop, role
+     * assignments end, capability grants are revoked, assets in custody are queued for return — and the
+     * row is then soft-deleted so history (attendance, payroll, submissions, audit) keeps resolving it.
+     */
+    public static function delete(Employee $employee, ?string $reason): void
+    {
+        if (Authz::isSelf($employee->id)) {
+            Api::policyBlocked("You can't delete your own employee record.");
+        }
+        $user = $employee->user_id !== null ? User::query()->lockForUpdate()->find($employee->user_id) : null;
+        if ($user !== null && in_array('OWNER', Authz::rolesForUser($user), true)) {
+            Api::policyBlocked("The owner's employee record can't be deleted. Transfer ownership first.");
+        }
+        $reason ??= 'Employee record deleted';
+
+        $before = ['employmentStatus' => $employee->employment_status, 'displayName' => $employee->display_name, 'employeeCode' => $employee->employee_code];
+        if ($employee->employment_status !== 'OFFBOARDED') {
+            $employee->employment_status = 'OFFBOARDED';
+            $employee->end_date ??= Tz::today();
+        }
+        $employee->team_id = null;
+        Versioning::bump($employee);
+        $employee->save();
+
+        $after = self::revokeAccess($user, $employee, $reason, 'OFFBOARDED');
+        $after['assetsToReturn'] = self::requestAssetReturns($employee);
+        if ($user !== null) {
+            $removed = AccessControl::removeAllAccess($user->id);
+            $after['rolesEnded'] = $removed['roles'];
+            $after['grantsRevoked'] = $removed['grants'];
+            Invitation::query()->where('email', $user->email)->where('status', 'PENDING')->update(['status' => 'REVOKED', 'updated_at' => now()]);
+        }
+        $today = now()->toDateString();
+        $after['teamMembershipsEnded'] = TeamMembership::query()->where('employee_id', $employee->id)
+            ->where(fn ($q) => $q->whereNull('effective_to')->orWhereDate('effective_to', '>=', $today))
+            ->update(['effective_to' => now()->subDay()->toDateString(), 'updated_at' => now()]);
+
+        $employee->delete();
+        $after['deleted'] = true;
+        Audit::log('employee.delete', 'Employee', $employee->id, ['reason' => $reason, 'before' => $before, 'after' => $after]);
+        Ctx::get()->memo = [];
     }
 
     /**

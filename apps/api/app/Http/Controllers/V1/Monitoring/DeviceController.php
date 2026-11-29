@@ -31,7 +31,7 @@ class DeviceController extends Controller
             return response()->json([]);
         }
         $devices = Device::query()->when(! $all, fn ($q) => $q->where('employee_id', $employeeId))->orderBy('created_at')->orderBy('id')->get();
-        $names = Employee::query()->whereIn('id', $devices->pluck('employee_id')->unique())->pluck('display_name', 'id');
+        $names = Employee::withTrashed()->whereIn('id', $devices->pluck('employee_id')->unique())->pluck('display_name', 'id');
 
         return response()->json($devices->map(fn (Device $d) => $d->toApi() + ['employeeName' => $names[$d->employee_id] ?? 'Unknown'])->values());
     }
@@ -63,7 +63,7 @@ class DeviceController extends Controller
             }
 
             Audit::log('device.revoke', 'Device', $device->id, ['reason' => $reason, 'before' => ['status' => $before], 'after' => ['status' => 'REVOKED']]);
-            $owner = Employee::query()->whereKey($device->employee_id)->value('display_name') ?? 'Unknown';
+            $owner = Employee::withTrashed()->whereKey($device->employee_id)->value('display_name') ?? 'Unknown';
             Notifier::role('ADMIN', 'SECURITY', 'Device revoked', "{$device->hostname} ($owner) was revoked: $reason", '/admin?tab=devices', true);
             Notifier::employee($device->employee_id, 'SECURITY', 'Device revoked', "{$device->hostname} can no longer track or upload. Any running session on it was stopped.", '/tracking', true);
 

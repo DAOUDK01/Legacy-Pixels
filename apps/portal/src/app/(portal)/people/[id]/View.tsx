@@ -4,17 +4,18 @@ import { useRouteParam } from "@/lib/route";
 import { LoadingState as RouteLoading } from "@/components/ui";
 
 import { useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { CheckCircle2, Circle, FileText, Lock, MinusCircle, Pencil } from "lucide-react";
-import { useApiMutation, useApiQuery } from "@/lib/api/hooks";
+import { CheckCircle2, Circle, FileText, Lock, MinusCircle, Pencil, ShieldCheck } from "lucide-react";
+import { useApiMutation, useApiQuery, useLookups, useMe } from "@/lib/api/hooks";
 import type { AssetRow, EmployeeDetail, OffboardingChecklist, PrivateProfile } from "@/lib/api/people";
-import { ROLE_LABELS } from "@/lib/rbac";
+import { can, ROLE_LABELS } from "@/lib/rbac";
 import { fmtDate, fmtDateTime } from "@/lib/time";
 import {
-  Avatar, Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DL, EmptyState, ErrorState, Field, InlineError, Input,
-  LoadingState, Notice, PageHeader, QueryState, Table, TBody, TD, TH, THead, TR, Tabs,
+  Avatar, Badge, Button, ButtonLink, Card, CardBody, CardHeader, ConfirmDialog, DL, EmptyState, ErrorState, Field, InlineError, Input,
+  Dialog, LoadingState, Notice, PageHeader, QueryState, Select, Table, TBody, TD, TH, THead, TR, Tabs,
 } from "@/components/ui";
+import { DeleteAction } from "@/components/DeleteAction";
 import { StateBadge, VersionConflictDialog, humanize } from "@/components/domain";
 import { useToast } from "@/components/ui/toast";
 
@@ -23,6 +24,9 @@ type Tab = "overview" | "private" | "assets" | "offboarding";
 function ProfilePage({ id }: { id: string }) {
   const q = useApiQuery<EmployeeDetail>(`/employees/${id}`);
   const [tab, setTab] = useState<Tab>("overview");
+  const [editing, setEditing] = useState(false);
+  const me = useMe();
+  const router = useRouter();
 
   if (q.isLoading) return <Card><LoadingState rows={6} /></Card>;
   if (q.error || !q.data) return <Card><ErrorState error={q.error} onRetry={() => q.refetch()} /></Card>;
@@ -47,8 +51,26 @@ function ProfilePage({ id }: { id: string }) {
             </span>
           </span>
         }
-        actions={<StateBadge state={e.employmentStatus} />}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <StateBadge state={e.employmentStatus} />
+            {can(me.data, "role.assign") && <ButtonLink href="/admin?tab=roles" icon={<ShieldCheck className="h-4 w-4" />}>Roles & permissions</ButtonLink>}
+            {can(me.data, "employee.manage") && <Button variant="outline" icon={<Pencil className="h-4 w-4" />} onClick={() => setEditing(true)}>Edit details</Button>}
+            {can(me.data, "employee.manage") && !e.isSelf && !e.roles.includes("OWNER") && (
+              <DeleteAction
+                path={`/employees/${e.id}`}
+                what={e.displayName}
+                variant="outline"
+                size="md"
+                description="Removes the employee from the directory and pickers, takes them off their team and deactivates their sign-in. Attendance, payroll and work history are kept."
+                invalidate={["/employees", "/lookups", "/teams", "/users", "/role-assignments"]}
+                onDeleted={() => router.push("/people")}
+              />
+            )}
+          </div>
+        }
       />
+      {editing && <EditEmployeeDialog e={e} onClose={() => setEditing(false)} />}
       <Tabs className="mb-6" tabs={tabs} value={tab} onChange={setTab} />
       {tab === "overview" && <Overview e={e} />}
       {tab === "private" && <PrivateTab e={e} />}
@@ -115,6 +137,58 @@ function Overview({ e }: { e: EmployeeDetail }) {
       </Card>
       <VersionConflictDialog error={m.error} mine={{ ...e, workPhone: phone }} fields={["workPhone", "title", "teamId", "version"]} onClose={() => m.reset()} onReload={() => { m.reset(); setEditing(false); }} />
     </div>
+  );
+}
+
+function EditEmployeeDialog({ e, onClose }: { e: EmployeeDetail; onClose: () => void }) {
+  const toast = useToast();
+  const lookups = useLookups();
+  const [f, setF] = useState({
+    displayName: e.displayName ?? "",
+    title: e.title ?? "",
+    workEmail: e.workEmail ?? "",
+    workPhone: e.workPhone ?? "",
+    teamId: e.teamId ?? "",
+    managerId: e.managerId ?? "",
+    startDate: e.startDate ?? "",
+    endDate: e.endDate ?? "",
+  });
+  const m = useApiMutation("PATCH", `/employees/${e.id}`, {
+    invalidate: ["/employees", "/lookups", "/teams"],
+    onSuccess: () => {
+      toast({ tone: "success", title: "Employee details saved" });
+      onClose();
+    },
+  });
+  const fe = m.error?.body.fieldErrors ?? {};
+  const set = (k: keyof typeof f) => (ev: { target: { value: string } }) => setF({ ...f, [k]: ev.target.value });
+  const save = () => {
+    // Send only what changed; empty optional references clear the value.
+    const initial: Record<string, string> = { displayName: e.displayName ?? "", title: e.title ?? "", workEmail: e.workEmail ?? "", workPhone: e.workPhone ?? "", teamId: e.teamId ?? "", managerId: e.managerId ?? "", startDate: e.startDate ?? "", endDate: e.endDate ?? "" };
+    const body: Record<string, string | null> = {};
+    for (const [k, v] of Object.entries(f)) if (v !== initial[k]) body[k] = v === "" && ["teamId", "managerId", "endDate"].includes(k) ? null : v;
+    if (!Object.keys(body).length) return onClose();
+    m.mutate({ body, ifMatch: e.version });
+  };
+  const managers = lookups.data?.employees.filter((x) => x.id !== e.id && x.employmentStatus !== "OFFBOARDED") ?? [];
+  return (
+    <Dialog open onClose={onClose} size="lg" title={`Edit ${e.displayName}`} description="Work profile fields. Legal name, payment reference and pay are managed in their own restricted sections." footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button loading={m.isPending} onClick={save}>Save</Button></>}>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Display name" htmlFor="ee-name" required error={fe.displayName}><Input id="ee-name" value={f.displayName} onChange={set("displayName")} /></Field>
+        <Field label="Job title" htmlFor="ee-title" error={fe.title}><Input id="ee-title" value={f.title} onChange={set("title")} /></Field>
+        <Field label="Work email" htmlFor="ee-email" error={fe.workEmail}><Input id="ee-email" type="email" value={f.workEmail} onChange={set("workEmail")} /></Field>
+        <Field label="Work phone" htmlFor="ee-phone" error={fe.workPhone}><Input id="ee-phone" value={f.workPhone} onChange={set("workPhone")} /></Field>
+        <Field label="Team" htmlFor="ee-team" error={fe.teamId}>
+          <Select id="ee-team" value={f.teamId} onChange={set("teamId")}><option value="">No team</option>{lookups.data?.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select>
+        </Field>
+        <Field label="Manager" htmlFor="ee-mgr" error={fe.managerId}>
+          <Select id="ee-mgr" value={f.managerId} onChange={set("managerId")}><option value="">No manager</option>{managers.map((x) => <option key={x.id} value={x.id}>{x.displayName}</option>)}</Select>
+        </Field>
+        <Field label="Start date" htmlFor="ee-start" error={fe.startDate}><Input id="ee-start" type="date" value={f.startDate} onChange={set("startDate")} /></Field>
+        <Field label="End date" htmlFor="ee-end" error={fe.endDate} hint="Leave empty while employed."><Input id="ee-end" type="date" value={f.endDate} onChange={set("endDate")} /></Field>
+        {m.error && !Object.keys(fe).length && <div className="sm:col-span-2"><InlineError message={m.error.body.message} /></div>}
+      </div>
+    </Dialog>
   );
 }
 

@@ -134,6 +134,47 @@ class ShiftController extends Controller
         return response()->json($template->refresh()->toApi());
     }
 
+    /**
+     * DELETE /shifts/{id} {reason?} (If-Match optional) — soft delete. Assignments that have not started
+     * are removed and running ones end yesterday, so materialized past days and attendance keep the
+     * schedule they were resolved with.
+     */
+    public function destroy(Request $request, string $id): JsonResponse
+    {
+        Authz::require('shift.manage');
+        $data = Api::input($request, ['reason' => 'nullable|string|max:1000']);
+        $reason = trim((string) ($data['reason'] ?? ''));
+
+        DB::transaction(function () use ($request, $id, $reason): void {
+            $template = ShiftTemplate::query()->whereKey($id)->lockForUpdate()->first() ?? Api::notFound('Shift not found.');
+            Versioning::check($request, $template);
+            $today = Tz::today();
+            $utcToday = now()->toDateString();
+            $first = min($today, $utcToday);
+            $teamIds = $template->assignedTeamIds();
+
+            $removed = ShiftAssignment::query()->where('shift_template_id', $template->id)->whereDate('effective_from', '>', $first)->delete();
+            $ended = 0;
+            ShiftAssignment::query()->where('shift_template_id', $template->id)
+                ->where(fn ($q) => $q->whereNull('effective_to')->orWhereDate('effective_to', '>=', $first))
+                ->get()
+                ->each(function (ShiftAssignment $assignment) use ($first, &$ended): void {
+                    $assignment->forceFill(['effective_to' => Tz::addDays($first, -1)])->save();
+                    $ended++;
+                });
+
+            $template->delete();
+            Audit::log('shift.delete', 'ShiftTemplate', $template->id, [
+                'reason' => $reason !== '' ? $reason : null,
+                'before' => ['name' => $template->name, 'assignedTeamIds' => $teamIds],
+                'after' => ['deleted' => true, 'assignmentsEnded' => $ended, 'futureAssignmentsRemoved' => $removed],
+            ]);
+            $this->refreshToday();
+        });
+
+        return response()->json(['ok' => true]);
+    }
+
     /** GET /holidays */
     public function holidays(): JsonResponse
     {
@@ -177,6 +218,82 @@ class ShiftController extends Controller
         });
 
         return response()->json($holiday->toApi());
+    }
+
+    /** PATCH /holidays/{id} {date?, name?} */
+    public function updateHoliday(Request $request, string $id): JsonResponse
+    {
+        Authz::require('shift.manage');
+        $data = Api::input($request, [
+            'date' => 'nullable|string',
+            'name' => 'nullable|string|max:120',
+        ]);
+        $body = $request->json()->all();
+
+        $holiday = DB::transaction(function () use ($id, $data, $body) {
+            $holiday = Holiday::query()->whereKey($id)->lockForUpdate()->first() ?? Api::notFound('Holiday not found.');
+            $before = ['date' => $holiday->date->toDateString(), 'name' => $holiday->name];
+            $date = array_key_exists('date', $body) ? (string) ($data['date'] ?? '') : $before['date'];
+            $name = array_key_exists('name', $body) ? trim((string) ($data['name'] ?? '')) : $before['name'];
+
+            $errors = [];
+            $valid = self::isDate($date);
+            if (! $valid) {
+                $errors['date'] = 'Pick a date.';
+            }
+            if ($name === '') {
+                $errors['name'] = 'Name the holiday.';
+            }
+            if ($valid && $date !== $before['date'] && Holiday::query()->whereDate('date', $date)->whereKeyNot($holiday->id)->lockForUpdate()->exists()) {
+                $errors['date'] = 'A holiday already exists on this date.';
+            }
+            if ($errors) {
+                Api::validation($errors);
+            }
+            if ($date === $before['date'] && $name === $before['name']) {
+                return $holiday;
+            }
+            $holiday->forceFill(['date' => $date, 'name' => $name])->save();
+            Audit::log('holiday.update', 'Holiday', $holiday->id, ['before' => $before, 'after' => ['date' => $date, 'name' => $name]]);
+            $this->recomputeHolidayDates([$before['date'], $date]);
+
+            return $holiday;
+        });
+
+        return response()->json($holiday->refresh()->toApi());
+    }
+
+    /** DELETE /holidays/{id} {reason?} — soft delete; days already summarized are recomputed. */
+    public function destroyHoliday(Request $request, string $id): JsonResponse
+    {
+        Authz::require('shift.manage');
+        $data = Api::input($request, ['reason' => 'nullable|string|max:1000']);
+        $reason = trim((string) ($data['reason'] ?? ''));
+
+        DB::transaction(function () use ($id, $reason): void {
+            $holiday = Holiday::query()->whereKey($id)->lockForUpdate()->first() ?? Api::notFound('Holiday not found.');
+            $date = $holiday->date->toDateString();
+            $holiday->delete();
+            Audit::log('holiday.delete', 'Holiday', $holiday->id, [
+                'reason' => $reason !== '' ? $reason : null,
+                'before' => ['date' => $date, 'name' => $holiday->name],
+                'after' => ['deleted' => true],
+            ]);
+            $this->recomputeHolidayDates([$date]);
+        });
+
+        return response()->json(['ok' => true]);
+    }
+
+    /** A holiday change alters eligibility: refresh summaries already materialized for those days. */
+    private function recomputeHolidayDates(array $dates): void
+    {
+        $today = Tz::today();
+        foreach (array_unique($dates) as $date) {
+            if ($date <= $today) {
+                Outbox::emit('attendance.recompute', ['from' => $date, 'to' => $date]);
+            }
+        }
     }
 
     /* ------------------------------------------------------------------ helpers */

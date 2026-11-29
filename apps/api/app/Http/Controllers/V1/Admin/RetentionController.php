@@ -85,7 +85,7 @@ class RetentionController extends Controller
             Api::validation(['targetId' => 'Choose the media record to hold.']);
         }
         // Ids are resolved inside the organization, so a hold can never reference another tenant's record.
-        if ($employeeId !== null && Employee::query()->whereKey($employeeId)->doesntExist()) {
+        if ($employeeId !== null && Employee::withTrashed()->whereKey($employeeId)->doesntExist()) {
             Api::validation(['employeeId' => 'Choose an employee.']);
         }
         if ($targetId !== null && self::MODELS[$type]::query()->whereKey($targetId)->doesntExist()) {
@@ -141,7 +141,7 @@ class RetentionController extends Controller
         $names = Lookup::employeeNames();
         $userIds = array_values(array_filter(array_map(static fn (RetentionHold $h) => $h->placed_by, $holds)));
         $users = User::query()->whereIn('id', $userIds)->get()->keyBy('id');
-        $employeeByUser = Employee::query()->whereIn('user_id', $userIds)->pluck('display_name', 'user_id');
+        $employeeByUser = Employee::withTrashed()->whereIn('user_id', $userIds)->pluck('display_name', 'user_id');
 
         return array_map(static function (RetentionHold $h) use ($names, $users, $employeeByUser): array {
             $user = $h->placed_by !== null ? $users->get($h->placed_by) : null;

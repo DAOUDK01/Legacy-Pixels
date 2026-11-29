@@ -13,8 +13,9 @@ import {
 } from "@/components/ui";
 import { Person, StateBadge } from "@/components/domain";
 import { useToast } from "@/components/ui/toast";
+import { DeleteDialog } from "@/components/DeleteAction";
 
-type Action = "assign" | "return-request" | "return" | "maintenance" | "retire" | "available" | "damage" | "history";
+type Action = "edit" | "delete" | "assign" | "return-request" | "return" | "maintenance" | "retire" | "available" | "damage" | "history";
 
 export default function AssetsPage() {
   const me = useMe();
@@ -80,15 +81,27 @@ export default function AssetsPage() {
         </QueryState>
         <LoadMore hasMore={query.hasMore} loading={query.loadingMore} onClick={query.loadMore} />
       </Card>
-      <CreateAssetDialog open={creating} onClose={() => setCreating(false)} />
-      {active && <ActionDialog asset={active.asset} action={active.action} onClose={() => setActive(null)} />}
+      {creating && <AssetDialog onClose={() => setCreating(false)} />}
+      {active?.action === "edit" && <AssetDialog asset={active.asset} onClose={() => setActive(null)} />}
+      {active?.action === "delete" && (
+        <DeleteDialog
+          open
+          onClose={() => setActive(null)}
+          path={`/assets/${active.asset.id}`}
+          what={`asset ${active.asset.assetTag}`}
+          description="The asset leaves the register. Its custody history stays in the audit log. Assets currently with someone must be returned first."
+          invalidate={["/assets"]}
+        />
+      )}
+      {active && active.action !== "edit" && active.action !== "delete" && <ActionDialog asset={active.asset} action={active.action} onClose={() => setActive(null)} />}
     </>
   );
 }
 
 function RowMenu({ asset, onPick }: { asset: AssetRow; onPick: (a: Action) => void }) {
   const [open, setOpen] = useState(false);
-  const items: { action: Action; label: string; show: boolean }[] = [
+  const items: { action: Action; label: string; show: boolean; danger?: boolean }[] = [
+    { action: "edit", label: "Edit details…", show: true },
     { action: "assign", label: "Assign…", show: asset.state === "AVAILABLE" },
     { action: "return-request", label: "Request return", show: asset.state === "ASSIGNED" },
     { action: "return", label: "Record return…", show: ["ASSIGNED", "RETURN_REQUESTED"].includes(asset.state) },
@@ -97,6 +110,7 @@ function RowMenu({ asset, onPick }: { asset: AssetRow; onPick: (a: Action) => vo
     { action: "retire", label: "Retire", show: ["RETURNED", "AVAILABLE", "MAINTENANCE"].includes(asset.state) },
     { action: "damage", label: "Report loss / damage…", show: asset.state !== "RETIRED" },
     { action: "history", label: "History", show: true },
+    { action: "delete", label: "Delete…", show: !["ASSIGNED", "RETURN_REQUESTED"].includes(asset.state), danger: true },
   ];
   return (
     <div className="relative">
@@ -106,7 +120,7 @@ function RowMenu({ asset, onPick }: { asset: AssetRow; onPick: (a: Action) => vo
       {open && (
         <div role="menu" className="absolute right-0 top-10 z-20 w-52 rounded-lg border border-slate-200 bg-white py-1 text-left shadow-lg dark:border-slate-700 dark:bg-slate-900">
           {items.filter((i) => i.show).map((i) => (
-            <button key={i.action} role="menuitem" onMouseDown={(e) => e.preventDefault()} onClick={() => { setOpen(false); onPick(i.action); }} className="block w-full px-3 py-2 text-left text-sm hover:bg-slate-50 dark:hover:bg-slate-800">
+            <button key={i.action} role="menuitem" onMouseDown={(e) => e.preventDefault()} onClick={() => { setOpen(false); onPick(i.action); }} className={`block w-full px-3 py-2 text-left text-sm hover:bg-slate-50 dark:hover:bg-slate-800${i.danger ? " text-red-600 dark:text-red-400" : ""}`}>
               {i.label}
             </button>
           ))}
@@ -116,14 +130,18 @@ function RowMenu({ asset, onPick }: { asset: AssetRow; onPick: (a: Action) => vo
   );
 }
 
-function CreateAssetDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [f, setF] = useState({ assetTag: "", serial: "", type: "Laptop", model: "", condition: "NEW", referenceDate: "" });
+function AssetDialog({ asset, onClose }: { asset?: AssetRow; onClose: () => void }) {
+  const [f, setF] = useState({
+    assetTag: asset?.assetTag ?? "", serial: asset?.serial ?? "", type: asset?.type ?? "Laptop", model: asset?.model ?? "",
+    condition: asset?.condition ?? "NEW", referenceDate: asset?.referenceDate ?? "",
+  });
   const toast = useToast();
-  const m = useApiMutation("POST", "/assets", { invalidate: ["/assets"], onSuccess: () => { toast({ tone: "success", title: "Asset added" }); onClose(); setF({ ...f, assetTag: "", serial: "", model: "" }); } });
+  const m = useApiMutation(asset ? "PATCH" : "POST", asset ? `/assets/${asset.id}` : "/assets", { invalidate: ["/assets"], onSuccess: () => { toast({ tone: "success", title: asset ? "Asset updated" : "Asset added" }); onClose(); } });
   const fe = m.error?.body.fieldErrors ?? {};
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const save = () => m.mutate({ body: { ...f, referenceDate: f.referenceDate || undefined }, ifMatch: asset?.version });
   return (
-    <Dialog open={open} onClose={onClose} title="Add asset" footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button loading={m.isPending} onClick={() => m.mutate({ body: { ...f, referenceDate: f.referenceDate || undefined } })}>Add asset</Button></>}>
+    <Dialog open onClose={onClose} title={asset ? `Edit ${asset.assetTag}` : "Add asset"} footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button loading={m.isPending} onClick={save}>{asset ? "Save" : "Add asset"}</Button></>}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Asset tag" htmlFor="na-tag" required error={fe.assetTag}><Input id="na-tag" value={f.assetTag} onChange={set("assetTag")} placeholder="LP-LAP-005" invalid={!!fe.assetTag} /></Field>
         <Field label="Serial" htmlFor="na-serial" required error={fe.serial}><Input id="na-serial" value={f.serial} onChange={set("serial")} invalid={!!fe.serial} /></Field>

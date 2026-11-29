@@ -120,7 +120,6 @@ class LeaveTest extends WorkforceTestCase
         $this->assertApiError($this->as('fatima')->postApi("/leave-requests/$id/decision", ['action' => 'APPROVE']), 404, 'NOT_FOUND');
         $this->assertApiError($this->as('hamza')->postApi("/leave-requests/$id/decision", ['action' => 'APPROVE']), 403, 'FORBIDDEN');
         $this->assertApiError($this->as('omar')->postApi("/leave-requests/$id/decision", ['action' => 'APPROVE']), 404, 'NOT_FOUND');
-        $this->assertApiError($this->as('ayesha')->postApi("/leave-requests/$id/decision", ['action' => 'APPROVE']), 403, 'FORBIDDEN');
         $this->assertSame($before, $this->available('ali'));
 
         $this->assertApiError($this->as('hamza')->postApi("/leave-requests/$id/decision", ['action' => 'NOT_RECOMMENDED']), 400, 'VALIDATION_ERROR');

@@ -8,13 +8,13 @@ import type { RoleKey } from "@/lib/types";
 import { Button, Dialog, Field, InlineError, Input, Notice, Select } from "@/components/ui";
 import { useToast } from "@/components/ui/toast";
 
-export function InviteButton() {
+export function InviteButton({ label = "Add employee" }: { label?: string } = {}) {
   const me = useMe();
   const [open, setOpen] = useState(false);
   if (!can(me.data, "user.invite")) return null;
   return (
     <>
-      <Button icon={<UserPlus className="h-4 w-4" />} onClick={() => setOpen(true)}>Invite</Button>
+      <Button icon={<UserPlus className="h-4 w-4" />} onClick={() => setOpen(true)}>{label}</Button>
       <InviteDialog open={open} onClose={() => setOpen(false)} />
     </>
   );
@@ -30,7 +30,7 @@ export function InviteDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [created, setCreated] = useState<{ email: string; url: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const m = useApiMutation<{ email: string; inviteUrl?: string }>("POST", "/invitations", {
-    invalidate: ["/invitations"],
+    invalidate: ["/invitations", "/employees", "/lookups"],
     onSuccess: (inv) => {
       toast({ tone: "success", title: "Invitation created", body: `${inv.email} has 7 days to accept. Links are single use.` });
       setEmail("");

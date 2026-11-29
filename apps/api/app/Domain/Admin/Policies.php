@@ -123,13 +123,14 @@ final class Policies
     public static function draft(array $data): PolicyVersion
     {
         return DB::transaction(function () use ($data): PolicyVersion {
-            $latest = PolicyVersion::query()->where('type', $data['type'])->orderByDesc('version')->lockForUpdate()->first();
+            // Deleted drafts keep their version number (unique per type), so numbering counts them too.
+            $latest = PolicyVersion::withTrashed()->where('type', $data['type'])->orderByDesc('version')->lockForUpdate()->first();
             $policy = PolicyVersion::query()->create([
                 'type' => $data['type'],
                 'version' => ($latest?->version ?? 0) + 1,
                 'title' => $data['title'],
                 'summary' => $data['summary'],
-                'config' => $data['config'] ?? $latest?->config ?? [],
+                'config' => $data['config'] ?? ($latest?->trashed() ? PolicyVersion::query()->where('type', $data['type'])->orderByDesc('version')->first() : $latest)?->config ?? [],
                 'effective_from' => $data['effectiveFrom'],
                 'status' => 'DRAFT',
                 'created_by' => Ctx::employeeId(),
@@ -139,6 +140,48 @@ final class Policies
             ]);
 
             return $policy;
+        });
+    }
+
+    /** @param array{title?:string,summary?:string,config?:array,effectiveFrom?:string} $changes */
+    public static function update(string $id, array $changes): PolicyVersion
+    {
+        return DB::transaction(function () use ($id, $changes): PolicyVersion {
+            $policy = self::locked($id);
+            if ($policy->status !== 'DRAFT') {
+                Api::invalidTransition('Only draft policy versions can be edited. Approved policies change through a new version.');
+            }
+            $snapshot = static fn (PolicyVersion $p): array => [
+                'title' => $p->title, 'summary' => $p->summary, 'config' => $p->config ?? [],
+                'effectiveFrom' => $p->effective_from?->toDateString(),
+            ];
+            $before = $snapshot($policy);
+            $policy->forceFill(array_filter([
+                'title' => $changes['title'] ?? null,
+                'summary' => $changes['summary'] ?? null,
+                'config' => $changes['config'] ?? null,
+                'effective_from' => $changes['effectiveFrom'] ?? null,
+            ], static fn ($v) => $v !== null))->save();
+            Audit::log('policy.update', 'PolicyVersion', $policy->id, ['before' => $before, 'after' => $snapshot($policy)]);
+
+            return $policy;
+        });
+    }
+
+    /** Soft-delete a draft or pending version; approved/superseded versions are history. */
+    public static function delete(string $id, ?string $reason): void
+    {
+        DB::transaction(function () use ($id, $reason): void {
+            $policy = self::locked($id);
+            if (! in_array($policy->status, ['DRAFT', 'PENDING_APPROVAL'], true)) {
+                Api::invalidTransition('Approved policies cannot be deleted; they are superseded by approving a new version instead.');
+            }
+            $policy->delete();
+            Audit::log('policy.delete', 'PolicyVersion', $policy->id, [
+                'reason' => $reason,
+                'before' => ['type' => $policy->type, 'version' => $policy->version, 'status' => $policy->status],
+                'after' => ['deleted' => true],
+            ]);
         });
     }
 

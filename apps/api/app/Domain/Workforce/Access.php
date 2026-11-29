@@ -27,7 +27,7 @@ final class Access
         }
         $ctx = Ctx::get();
 
-        return $ctx->memo["workforce:name:$employeeId"] ??= (string) (Employee::query()->whereKey($employeeId)->value('display_name') ?? 'Unknown');
+        return $ctx->memo["workforce:name:$employeeId"] ??= (string) (Employee::withTrashed()->whereKey($employeeId)->value('display_name') ?? 'Unknown');
     }
 
     /**
@@ -46,6 +46,6 @@ final class Access
             return [];
         }
 
-        return Employee::query()->whereIn('id', array_keys($ids))->pluck('display_name', 'id')->all();
+        return Employee::withTrashed()->whereIn('id', array_keys($ids))->pluck('display_name', 'id')->all();
     }
 }

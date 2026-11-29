@@ -125,6 +125,28 @@ final class TaskService
         return ['id' => $task->id, 'state' => $task->state, 'version' => $task->version];
     }
 
+    /* ------------------------------------------------------------------ delete */
+
+    /** Soft-delete a task (task.manage for its project). Its history, submissions and work logs are kept. */
+    public static function delete(string $id, ?string $reason, ?int $expectedVersion): void
+    {
+        $task = WorkAccess::task($id, lock: true);
+        $project = WorkAccess::projectOf($task);
+        if (! WorkAccess::canManageTask($task, $project)) {
+            Api::forbidden('Only the project manager can delete this task.');
+        }
+        Versioning::checkValue($expectedVersion, $task);
+
+        History::task($task, 'delete', $task->state, $task->state, $reason);
+        $task->delete();
+        Audit::log('task.delete', 'Task', $task->id, [
+            'reason' => $reason,
+            'before' => ['title' => $task->title, 'state' => $task->state, 'projectId' => $task->project_id],
+            'after' => ['deleted' => true],
+        ]);
+        unset(Ctx::get()->memo['projects']);
+    }
+
     /* ------------------------------------------------------------------ edit / reassign / re-baseline */
 
     /** @param  array<string,mixed>  $data  validated request body (only the keys the client sent) */

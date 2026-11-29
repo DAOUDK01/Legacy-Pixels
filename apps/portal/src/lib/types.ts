@@ -64,6 +64,22 @@ export interface RoleAssignment extends Versioned {
   approvedBy: UUID;
 }
 
+/** Explicit extra permission granted by the owner (effective-dated, audited). */
+export interface CapabilityGrant {
+  id: UUID;
+  userId: UUID;
+  userName?: string;
+  permission: Permission;
+  validFrom: ISODate;
+  validTo?: ISODate | null;
+  reason?: string;
+  emergency: boolean;
+  approvedBy?: UUID;
+  revokedAt?: ISODateTime | null;
+  createdAt?: ISODateTime;
+  status?: "ACTIVE" | "SCHEDULED" | "EXPIRED" | "REVOKED";
+}
+
 export interface Me {
   user: User;
   employee?: Employee;

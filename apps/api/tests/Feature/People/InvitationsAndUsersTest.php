@@ -273,7 +273,7 @@ class InvitationsAndUsersTest extends TestCase
     public function test_deactivation_rules(): void
     {
         $ali = $this->usr('ali');
-        foreach (['sana', 'ayesha', 'hamza', 'ali'] as $persona) {
+        foreach (['sana', 'hamza', 'ali'] as $persona) {
             $this->assertApiError($this->as($persona)->postApi('/users/'.$this->usr('fatima').'/deactivate', ['reason' => 'No capability']), 403, 'FORBIDDEN');
         }
         $this->as('bilal');

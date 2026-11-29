@@ -196,7 +196,7 @@ final class ReviewService
         $recent = [];
         if ($me !== null) {
             $reviews = ReviewDecision::query()->where('reviewer_id', $me)->orderByDesc('decided_at')->limit(10)->get();
-            $titles = Task::query()->whereIn('id', $reviews->pluck('task_id'))->pluck('title', 'id');
+            $titles = Task::withTrashed()->whereIn('id', $reviews->pluck('task_id'))->pluck('title', 'id');
             $sequences = Submission::query()->whereIn('id', $reviews->pluck('submission_id'))->pluck('sequence', 'id');
             foreach ($reviews as $review) {
                 $recent[] = ['review' => $review->toApi(), 'taskTitle' => $titles[$review->task_id] ?? '', 'sequence' => (int) ($sequences[$review->submission_id] ?? 0)];

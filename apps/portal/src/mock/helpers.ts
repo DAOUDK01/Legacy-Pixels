@@ -86,6 +86,14 @@ export function rolesForUser(db: MockDb, userId: string): T.RoleKey[] {
   );
 }
 
+/** Permissions from active owner-issued capability grants. */
+export function activeGrants(db: MockDb, userId: string): string[] {
+  const today = new Date().toISOString().slice(0, 10);
+  return (db.capabilityGrants ?? [])
+    .filter((g) => g.userId === userId && !g.revokedAt && g.validFrom <= today && (!g.validTo || g.validTo >= today))
+    .map((g) => g.permission);
+}
+
 export function buildMe(db: MockDb, s: MockSession): T.Me | null {
   const user = db.users.find((u) => u.id === s.userId);
   if (!user || user.status !== "ACTIVE") return null;
@@ -96,7 +104,7 @@ export function buildMe(db: MockDb, s: MockSession): T.Me | null {
     user,
     employee,
     roles,
-    permissions: permissionsFor(roles),
+    permissions: Array.from(new Set([...permissionsFor(roles), ...activeGrants(db, user.id)])),
     organization: db.organization,
     authTime: s.authTime,
     sessionExpiresAt: s.expiresAt,

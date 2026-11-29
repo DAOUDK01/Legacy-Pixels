@@ -86,6 +86,16 @@ class ProjectController extends Controller
         return response()->json($project->toApi());
     }
 
+    /** DELETE /projects/{id} {reason?} — soft delete; the project's tasks go with it. */
+    public function destroy(Request $request, string $id): JsonResponse
+    {
+        $data = Api::input($request, ['reason' => 'nullable|string|max:2000']);
+        $reason = trim((string) ($data['reason'] ?? ''));
+        DB::transaction(fn () => ProjectService::delete($id, $reason !== '' ? $reason : null, Versioning::ifMatch($request)));
+
+        return response()->json(['ok' => true]);
+    }
+
     public function transition(Request $request, string $id): JsonResponse
     {
         $data = Api::input($request, ['action' => 'nullable|string|max:40', 'reason' => 'nullable|string|max:2000']);

@@ -28,7 +28,7 @@ class PayrollApprovalTest extends PayrollTestCase
         $run = $this->id('run-1');
         $this->assertApiError($this->as('omar')->postApi("/payroll-runs/$run/submit-review", [], $this->ifMatch(3)), 409, 'INVALID_TRANSITION'); // already under review
         $this->as('ayesha')->postApi('/payroll-components/'.$this->componentId('fatima', 1).'/decision', ['decision' => 'APPROVE'])->assertOk(); // -> DRAFT v4
-        $this->assertApiError($this->postApi("/payroll-runs/$run/submit-review", [], $this->ifMatch(4)), 403, 'FORBIDDEN'); // the owner does not prepare
+        // The owner holds every permission (payroll.prepare included); separation of duties is enforced per person at approval.
         $this->assertApiError($this->as('omar')->postApi("/payroll-runs/$run/submit-review", [], $this->ifMatch(3)), 409, 'VERSION_CONFLICT');
 
         $before = Notification::query()->where('user_id', $this->usr('ayesha'))->where('kind', 'PAYROLL_PUBLISHED')->count();

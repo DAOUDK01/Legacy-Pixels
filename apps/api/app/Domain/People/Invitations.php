@@ -9,6 +9,7 @@ use App\Models\Team;
 use App\Models\TeamMembership;
 use App\Models\User;
 use App\Support\Api;
+use App\Support\Audit;
 use App\Support\Ctx;
 use App\Support\Tz;
 use Illuminate\Support\Facades\DB;
@@ -74,7 +75,19 @@ final class Invitations
         }
 
         // External auditors have no employee record; everyone else gets an INVITED placeholder.
-        $employee = Employee::query()->where('user_id', $user->id)->lockForUpdate()->first();
+        // A deleted employee record still owns the user's link (user_id is unique): re-inviting the person restores it.
+        $employee = Employee::withTrashed()->where('user_id', $user->id)->lockForUpdate()->first();
+        if ($employee?->trashed()) {
+            if ($role === 'AUDITOR') {
+                $employee = null;
+            } else {
+                $employee->restore();
+                $employee->forceFill(['employment_status' => 'INVITED', 'end_date' => null, 'start_date' => Tz::today()]);
+                $employee->version = (int) $employee->version + 1;
+                $employee->save();
+                Audit::log('employee.restore', 'Employee', $employee->id, ['reason' => 'Re-invited', 'after' => ['employmentStatus' => 'INVITED']]);
+            }
+        }
         if ($role !== 'AUDITOR') {
             if ($employee === null) {
                 $employee = Employee::query()->create([
@@ -199,7 +212,7 @@ final class Invitations
     public static function nextEmployeeCode(): string
     {
         $max = 0;
-        foreach (Employee::query()->pluck('employee_code') as $code) {
+        foreach (Employee::withTrashed()->pluck('employee_code') as $code) {
             if (preg_match('/^LP-(\d+)$/', (string) $code, $m)) {
                 $max = max($max, (int) $m[1]);
             }

@@ -38,7 +38,7 @@ class ShiftTest extends WorkforceTestCase
 
     public function test_only_shift_managers_can_change_shifts_and_holidays(): void
     {
-        foreach (['ali', 'hamza', 'omar', 'ayesha', 'bilal'] as $persona) {
+        foreach (['ali', 'hamza', 'omar', 'bilal'] as $persona) {
             $this->as($persona);
             $this->assertApiError($this->postApi('/shifts', $this->body()), 403, 'FORBIDDEN');
             $this->assertApiError($this->patchApi('/shifts/'.$this->id('shift-day'), ['graceMinutes' => 30]), 403, 'FORBIDDEN');

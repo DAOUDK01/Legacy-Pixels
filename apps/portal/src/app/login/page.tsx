@@ -3,11 +3,12 @@
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Hexagon, KeyRound, Lock, RotateCcw, ShieldCheck } from "lucide-react";
+import { KeyRound, Lock, RotateCcw, ShieldCheck } from "lucide-react";
 import { api, API_MODE, BASE_PATH, BASE_URL, errorMessage } from "@/lib/api/transport";
 import { useApiQuery } from "@/lib/api/hooks";
 import { Avatar, Badge, Button, Field, InlineError, Input, Notice } from "@/components/ui";
 import { ROLE_LABELS } from "@/lib/rbac";
+import { BrandWordmark } from "@/components/BrandWordmark";
 import type { RoleKey } from "@/lib/types";
 import type { Persona } from "@/mock/handlers/identity";
 
@@ -78,10 +79,10 @@ function Login() {
 
   return (
     <div className="flex min-h-screen flex-col lg:flex-row">
-      <section className="relative hidden flex-1 overflow-hidden bg-gradient-to-br from-brand-700 via-brand-800 to-violet-900 p-12 text-white lg:flex lg:flex-col lg:justify-between">
-        <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/15"><Hexagon className="h-5 w-5" /></span>
-          <span className="text-lg font-semibold">Legacy Pixels</span>
+      <section className="relative hidden flex-1 overflow-hidden bg-gradient-to-br from-neutral-900 via-neutral-950 to-black p-12 text-white lg:flex lg:flex-col lg:justify-between">
+        <div>
+          <BrandWordmark size="lg" tagline className="text-white" taglineClassName="text-white/60 dark:text-white/60" />
+          <p className="mt-3 text-xs font-medium uppercase tracking-[0.25em] text-white/50">Workforce portal</p>
         </div>
         <div className="max-w-md">
           <h1 className="text-3xl font-semibold leading-tight">One place for assigned work, reviewed deliverables, attendance and pay.</h1>
@@ -91,13 +92,13 @@ function Login() {
           <li className="flex items-center gap-2"><ShieldCheck className="h-4 w-4" /> MFA required for owner, admin, HR and payroll roles</li>
           <li className="flex items-center gap-2"><Lock className="h-4 w-4" /> Sessions expire after 30 minutes idle or 12 hours</li>
         </ul>
-        <div aria-hidden className="pointer-events-none absolute -bottom-24 -right-24 h-96 w-96 rounded-full bg-white/10 blur-3xl" />
+        <div aria-hidden className="pointer-events-none absolute -bottom-24 -right-24 h-96 w-96 rounded-full bg-[#e50914]/15 blur-3xl" />
       </section>
 
       <section className="flex flex-1 items-center justify-center bg-white px-4 py-10 dark:bg-slate-950 sm:px-8">
         <div className="w-full max-w-lg">
           <div className="mb-8 lg:hidden">
-            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-600 text-white"><Hexagon className="h-5 w-5" /></span>
+            <BrandWordmark size="md" tagline className="text-slate-900 dark:text-white" />
           </div>
           {invite ? <AcceptInvitation token={invite} /> : <>
           <h2 className="text-2xl font-semibold text-slate-900 dark:text-white">Sign in</h2>
