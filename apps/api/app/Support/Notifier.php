@@ -8,7 +8,9 @@ use App\Models\Notification;
 use App\Models\NotificationPreference;
 use App\Models\User;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Throwable;
 
 /**
  * In-app notifications (specification section 15). Calls enqueue an outbox event inside the current
@@ -98,9 +100,14 @@ final class Notifier
             'event_key' => $eventId,
         ]);
 
-        if ($prefs['email'] && ! $mandatory) {
+        if ($prefs['email'] && $user->status === 'ACTIVE') {
             // Transactional email: no salaries, screenshots or private leave notes — only a link back.
-            Mail::to($user->email)->queue(new PortalNotificationMail($payload['title'], $payload['href'] ?? '/notifications'));
+            // A mail failure never blocks the in-app notification (already stored above).
+            try {
+                Mail::to($user->email)->queue(new PortalNotificationMail($payload['title'], $payload['href'] ?? '/notifications'));
+            } catch (Throwable $e) {
+                Log::warning('notification.mail_failed', ['kind' => $kind, 'error' => class_basename($e)]);
+            }
         }
     }
 
@@ -109,7 +116,8 @@ final class Notifier
     {
         $row = NotificationPreference::query()->withoutGlobalScopes()->find($userId);
         if ($row === null) {
-            return self::DEFAULT_PREFS;
+            // People who never changed their preferences get e-mail when the deployment enables it.
+            return ['email' => (bool) config('portal.notification_email_default')] + self::DEFAULT_PREFS;
         }
 
         return [

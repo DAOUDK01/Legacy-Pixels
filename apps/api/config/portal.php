@@ -68,6 +68,10 @@ return [
 
     'invitation_days' => 7,
 
+    // E-mail copies of notifications for people who have not changed their preferences (section 15:
+    // in-app first, optional transactional e-mail). Each person can still turn it off.
+    'notification_email_default' => (bool) env('PORTAL_NOTIFY_EMAIL', false),
+
     'uploads' => [
         'max_bytes' => (int) env('UPLOAD_MAX_BYTES', 10 * 1024 * 1024 * 1024), // proposed 10 GiB (section 7)
         'chunk_bytes' => (int) env('UPLOAD_CHUNK_BYTES', 8 * 1024 * 1024),      // proposed 8 MiB (section 18)
