@@ -2,7 +2,7 @@
 import type * as T from "@/lib/types";
 import { MANDATORY_NOTIFICATION_KINDS } from "@/lib/types";
 import { can, ROLE_LABELS, scopeOf } from "@/lib/rbac";
-import { businessDate } from "@/lib/time";
+import { businessDate, compareDue, isOverdue } from "@/lib/time";
 import { resetDb } from "../db";
 import {
   audit, buildMe, canSeeTask, DEFAULT_NOTIFICATION_PREFS, fail, matchesSearch, nowIso, prefsFor, readSession, rolesForUser,
@@ -79,10 +79,10 @@ function dashboard(req: MockReq): DashboardData {
   const mine = eid ? db.tasks.filter((t) => t.assigneeId === eid && open.concat("SUBMITTED").includes(t.state)) : [];
   const myTasks = {
     open: mine.length,
-    dueSoon: mine.filter((t) => new Date(t.dueAt).getTime() < soon && new Date(t.dueAt).getTime() >= now).length,
-    overdue: mine.filter((t) => new Date(t.dueAt).getTime() < now && t.state !== "SUBMITTED").length,
+    dueSoon: mine.filter((t) => !!t.dueAt && new Date(t.dueAt).getTime() < soon && new Date(t.dueAt).getTime() >= now).length,
+    overdue: mine.filter((t) => isOverdue(t.dueAt, now) && t.state !== "SUBMITTED").length,
     revision: mine.filter((t) => t.state === "REVISION_REQUESTED").length,
-    items: mine.sort((a, b) => a.dueAt.localeCompare(b.dueAt)).slice(0, 6),
+    items: mine.sort((a, b) => compareDue(a.dueAt, b.dueAt)).slice(0, 6),
   };
 
   const reviewable = db.tasks.filter((t) => t.state === "SUBMITTED" && (t.reviewerId === eid || (scopeOf(me, "task.manage") && canSeeTask(db, me, t) && t.reviewerId === eid)));
@@ -163,7 +163,7 @@ function dashboard(req: MockReq): DashboardData {
     result.org = {
       activeProjects: db.projects.filter((p) => p.state === "ACTIVE").length,
       openTasks: db.tasks.filter((t) => open.includes(t.state)).length,
-      overdueTasks: db.tasks.filter((t) => open.includes(t.state) && new Date(t.dueAt).getTime() < now).length,
+      overdueTasks: db.tasks.filter((t) => open.includes(t.state) && isOverdue(t.dueAt, now)).length,
       pendingReviews: db.tasks.filter((t) => t.state === "SUBMITTED").length,
       presentToday: new Set(db.attendanceEvents.filter((e) => e.kind === "CHECK_IN" && businessDate(e.occurredAt, db.organization.timezone) === today).map((e) => e.employeeId)).size,
       activeEmployees: active.length,
@@ -184,7 +184,7 @@ function dashboard(req: MockReq): DashboardData {
           employee,
           open: ts.length,
           points: ts.reduce((a, t) => a + Number(t.baselinePoints), 0),
-          overdue: ts.filter((t) => new Date(t.dueAt).getTime() < now && t.state !== "SUBMITTED").length,
+          overdue: ts.filter((t) => isOverdue(t.dueAt, now) && t.state !== "SUBMITTED").length,
           blocked: ts.filter((t) => t.state === "BLOCKED").length,
         };
       }),

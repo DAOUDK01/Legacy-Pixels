@@ -154,10 +154,10 @@ class TaskTest extends TestCase
         $this->assertSame('ASSIGNMENT', $notice->kind);
         $this->assertSame('New task: Footer design', $notice->title);
 
-        // Required before assignment: brief, assignee, reviewer, estimate (or reason) and acceptance criteria.
+        // Assigning needs only an accountable assignee: brief, reviewer, estimate and criteria are optional.
         $missing = $this->postApi('/tasks', ['projectId' => $this->id('prj-web'), 'title' => 'Bare', 'baselinePoints' => '1', 'dueAt' => '2027-01-15T12:00:00Z', 'assignNow' => true]);
         $this->assertApiError($missing, 400, 'VALIDATION_ERROR');
-        $this->assertEqualsCanonicalizing(['brief', 'assigneeId', 'reviewerId', 'estimateMinutes', 'acceptanceChecklist'], array_keys($missing->json('fieldErrors')));
+        $this->assertSame(['assigneeId'], array_keys($missing->json('fieldErrors')));
     }
 
     public function test_task_creation_guards(): void
@@ -177,7 +177,7 @@ class TaskTest extends TestCase
             ->assertJsonPath('fieldErrors.reviewerId', 'The reviewer is not an active employee.');
 
         $bad = $this->postApi('/tasks', $this->newTask(['title' => '', 'baselinePoints' => '8.123', 'dueAt' => 'tomorrow', 'dependencyIds' => ['7b0e5a0e-0000-4000-8000-000000000000'], 'priority' => 'ASAP']));
-        $this->assertEqualsCanonicalizing(['title', 'baselinePoints', 'dueAt', 'dependencyIds', 'priority'], array_keys($this->assertApiError($bad, 400, 'VALIDATION_ERROR')->json('fieldErrors')));
+        $this->assertEqualsCanonicalizing(['baselinePoints', 'dueAt', 'dependencyIds', 'priority'], array_keys($this->assertApiError($bad, 400, 'VALIDATION_ERROR')->json('fieldErrors')));
 
         $this->assertApiError($this->postApi('/tasks', $this->newTask(['projectId' => '7b0e5a0e-0000-4000-8000-000000000000'])), 400, 'VALIDATION_ERROR')
             ->assertJsonPath('fieldErrors.projectId', 'Choose a project you manage.');

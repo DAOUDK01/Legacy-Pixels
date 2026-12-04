@@ -8,7 +8,7 @@ export function fmtDate(iso: string | undefined, tz = DEFAULT_TZ): string {
   return new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: iso.length === 10 ? "UTC" : tz }).format(d);
 }
 
-export function fmtDateTime(iso: string | undefined, tz = DEFAULT_TZ): string {
+export function fmtDateTime(iso: string | null | undefined, tz = DEFAULT_TZ): string {
   if (!iso) return "—";
   return new Intl.DateTimeFormat("en-GB", {
     day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: tz,
@@ -92,6 +92,14 @@ export function daysBetween(a: string, b: string): number {
   return Math.round((new Date(`${b}T12:00:00Z`).getTime() - new Date(`${a}T12:00:00Z`).getTime()) / 86400000);
 }
 
-export function isOverdue(dueAt: string, now = Date.now()): boolean {
+/** Order by due date, undated last (as the API sorts). */
+export function compareDue(a: string | null | undefined, b: string | null | undefined): number {
+  if (!a || !b) return (a ? 0 : 1) - (b ? 0 : 1);
+  return a.localeCompare(b);
+}
+
+/** A task without a due date is never overdue. */
+export function isOverdue(dueAt: string | null | undefined, now = Date.now()): boolean {
+  if (!dueAt) return false;
   return new Date(dueAt).getTime() < now;
 }

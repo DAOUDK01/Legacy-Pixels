@@ -188,8 +188,9 @@ export interface Task extends Versioned {
   baselinePoints: string;
   estimateMinutes?: number;
   noEstimateReason?: string;
-  baselineDueAt: ISODateTime;
-  dueAt: ISODateTime;
+  /** Optional: a task without a due date is never overdue. */
+  baselineDueAt: ISODateTime | null;
+  dueAt: ISODateTime | null;
   baselineVersion: number;
   rubricVersion: number;
   actualStartAt?: ISODateTime;

@@ -30,7 +30,8 @@ class TaskTransitionTest extends TestCase
         $incomplete = $this->transition('tsk-a11y', ['action' => 'assign'], 1);
         $this->assertApiError($incomplete, 400, 'VALIDATION_ERROR');
         $this->assertSame('Complete the required fields before assignment.', $incomplete->json('message'));
-        $this->assertEqualsCanonicalizing(['assigneeId', 'reviewerId'], array_keys($incomplete->json('fieldErrors')));
+        // Only an accountable assignee is required; the reviewer is optional.
+        $this->assertSame(['assigneeId'], array_keys($incomplete->json('fieldErrors')));
 
         $this->patchApi("/tasks/$a11y", ['assigneeId' => $this->emp('ali'), 'reviewerId' => $this->emp('zara')], $this->ifMatch(1))->assertOk()->assertJsonPath('version', 2);
         $assigned = $this->transition('tsk-a11y', ['action' => 'assign', 'creditDisposition' => 'NO_CREDIT'], 2)->assertOk();

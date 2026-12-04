@@ -224,7 +224,7 @@ final class WorkLogService
         $assignable = [];
         if (! $team && $me !== null) {
             $assignable = Task::query()->where('assignee_id', $me)->whereNotIn('state', [...WorkAccess::TERMINAL, 'DRAFT'])
-                ->orderBy('due_at')->orderBy('id')->get(['id', 'title'])
+                ->orderByDue()->orderBy('id')->get(['id', 'title'])
                 ->map(fn (Task $t) => ['id' => $t->id, 'title' => $t->title])->values()->all();
         }
 

@@ -304,7 +304,7 @@ final class ReportBuilder
 
         $tasks = $this->taskQuery()->whereNotIn('state', ['COMPLETED', 'CANCELLED'])
             ->when($this->f['status'] !== null, fn (Builder $q) => $q->where('state', $this->f['status']))
-            ->orderBy('due_at')->orderBy('title')->orderBy('id')->get();
+            ->orderByDue()->orderBy('title')->orderBy('id')->get();
         $codes = Project::withTrashed()->pluck('code', 'id');
         $last = TaskEvent::query()->whereIn('task_id', $tasks->pluck('id'))->selectRaw('task_id, MAX(occurred_at) AS last_at')->groupBy('task_id')->toBase()->pluck('last_at', 'task_id');
 
@@ -319,7 +319,7 @@ final class ReportBuilder
                 'daysInState' => $lastAt === null ? null : max(0, intdiv(max(0, $this->now->getTimestamp() - $lastAt->getTimestamp()), 86400)),
                 'due' => $this->date($task->due_at),
                 'baselineDue' => $this->date($task->baseline_due_at),
-                'overdue' => $task->due_at->lt($this->now) && ! in_array($task->state, ['SUBMITTED', 'APPROVED'], true) ? 'Yes' : 'No',
+                'overdue' => $task->isOverdueAt($this->now) && ! in_array($task->state, ['SUBMITTED', 'APPROVED'], true) ? 'Yes' : 'No',
             ];
         }
 
@@ -505,7 +505,7 @@ final class ReportBuilder
                 'open' => $mine->count(),
                 'points' => self::num($mine->sum(static fn (Task $t) => (float) $t->baseline_points)),
                 'estimateHours' => self::num($mine->sum(static fn (Task $t) => (int) ($t->estimate_minutes ?? 0)) / 60, 1),
-                'overdue' => $mine->filter(fn (Task $t) => $t->due_at->lt($this->now) && $t->state !== 'SUBMITTED')->count(),
+                'overdue' => $mine->filter(fn (Task $t) => $t->isOverdueAt($this->now) && $t->state !== 'SUBMITTED')->count(),
                 'blocked' => $mine->where('state', 'BLOCKED')->count(),
             ];
         }

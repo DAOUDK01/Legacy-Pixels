@@ -5,6 +5,7 @@
 import type * as T from "@/lib/types";
 import { can, scopeOf } from "@/lib/rbac";
 import { RUBRIC_V1, rubricCommentErrors, weightedQuality } from "@/lib/calc/rubric";
+import { compareDue, isOverdue } from "@/lib/time";
 import { persist, type MockDb } from "../db";
 import {
   audit, bump, canSeeTask, checkVersion, fail, matchesSearch, notifyEmployee, nowIso, paginate, requirePerm, uuid,
@@ -202,17 +203,39 @@ function taskRow(db: MockDb, t: T.Task) {
   return { ...t, projectCode: p?.code ?? "", projectName: p?.name ?? "", dependencyBlocked: predecessorsIncomplete(db, t).length > 0 && !hasDependencyOverride(db, t) };
 }
 
+/** Mirrors TaskService::assignmentErrors: an active assignee is required; a reviewer, if set, must be active. */
 function validateAssignment(db: MockDb, t: Partial<T.Task>): Record<string, string> {
   const e: Record<string, string> = {};
-  if (!t.projectId) e.projectId = "Choose a project.";
-  if (!t.brief?.trim()) e.brief = "A brief is required before assignment.";
   if (!t.assigneeId) e.assigneeId = "Choose an accountable assignee.";
   else if (!activeEmployee(db, t.assigneeId)) e.assigneeId = "The assignee is not an active employee.";
-  if (!t.reviewerId) e.reviewerId = "Choose a reviewer.";
-  else if (!activeEmployee(db, t.reviewerId)) e.reviewerId = "The reviewer is not an active employee.";
-  if (!(t.estimateMinutes && t.estimateMinutes > 0) && !t.noEstimateReason?.trim()) e.estimateMinutes = "Give an estimate or an approved no-estimate reason.";
-  if (!t.acceptanceChecklist?.length) e.acceptanceChecklist = "Add at least one acceptance criterion.";
+  if (t.reviewerId && !activeEmployee(db, t.reviewerId)) e.reviewerId = "The reviewer is not an active employee.";
   return e;
+}
+
+/** Reviewer for a task assigned without one: the project manager, unless they are the assignee. */
+function defaultReviewer(db: MockDb, projectId: string, assigneeId: string | undefined): string | undefined {
+  const managerId = db.projects.find((p) => p.id === projectId)?.managerId;
+  return managerId && managerId !== assigneeId && activeEmployee(db, managerId) ? managerId : undefined;
+}
+
+/** The organization's "General tasks" project (code GENERAL), created on first use. */
+function generalProject(req: MockReq): T.Project {
+  const { db, me } = req;
+  let p = db.projects.find((x) => x.code === "GENERAL");
+  if (!p) {
+    if (!me.employee || !activeEmployee(db, me.employee.id)) validation({ projectId: "Choose a project you manage." });
+    const now = nowIso();
+    p = {
+      id: uuid(), organizationId: db.organization.id, createdAt: now, updatedAt: now, version: 1,
+      code: "GENERAL", name: "General tasks", brief: "Tasks created without a project.", managerId: me.employee!.id, state: "ACTIVE",
+      plannedStart: now.slice(0, 10), plannedEnd: null, memberIds: [me.employee!.id], taskCounts: { total: 0, completed: 0 },
+    };
+    db.projects.push(p);
+    audit(req, "project.create", "Project", p.id, { after: { code: p.code, name: p.name } });
+    return p;
+  }
+  if (scopeOf(me, "task.manage") !== "organization" && !canManageProject(req, p)) validation({ projectId: "Choose a project you manage." });
+  return p;
 }
 
 function normalizeChecklist(raw: unknown): T.ChecklistItem[] {
@@ -431,12 +454,12 @@ const taskRoutes = [
       rows = rows.filter((t) => states.includes(t.state));
     } else if (query.includeClosed !== "1") rows = rows.filter((t) => t.state !== "CANCELLED");
     if (query.priority) rows = rows.filter((t) => t.priority === query.priority);
-    if (query.dueFrom) rows = rows.filter((t) => t.dueAt >= query.dueFrom);
-    if (query.dueTo) rows = rows.filter((t) => t.dueAt <= `${query.dueTo}T23:59:59Z`);
-    if (query.overdue === "1") rows = rows.filter((t) => !TERMINAL.includes(t.state) && !DONE_STATES.includes(t.state) && t.state !== "SUBMITTED" && Date.parse(t.dueAt) < now);
+    if (query.dueFrom) rows = rows.filter((t) => !!t.dueAt && t.dueAt >= query.dueFrom);
+    if (query.dueTo) rows = rows.filter((t) => !!t.dueAt && t.dueAt <= `${query.dueTo}T23:59:59Z`);
+    if (query.overdue === "1") rows = rows.filter((t) => !TERMINAL.includes(t.state) && !DONE_STATES.includes(t.state) && t.state !== "SUBMITTED" && isOverdue(t.dueAt, now));
     if (query.q) rows = rows.filter((t) => matchesSearch(query.q, t.title, t.brief));
     const prio: Record<T.Priority, number> = { URGENT: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
-    rows.sort((a, b) => (query.sort === "priority" ? prio[a.priority] - prio[b.priority] : 0) || a.dueAt.localeCompare(b.dueAt) || a.id.localeCompare(b.id));
+    rows.sort((a, b) => (query.sort === "priority" ? prio[a.priority] - prio[b.priority] : 0) || compareDue(a.dueAt, b.dueAt) || a.id.localeCompare(b.id));
     const page = paginate(rows, { ...query, limit: query.limit ?? "100" });
     return { ...page, items: page.items.map((t) => taskRow(db, t)), total: rows.length };
   }),
@@ -444,14 +467,19 @@ const taskRoutes = [
   route("POST", "/tasks", (req) => {
     const { db, body, me } = req;
     requirePerm(me, "task.manage");
-    const project = db.projects.find((p) => p.id === body.projectId);
-    if (!project || !canSeeProject(req, project)) validation({ projectId: "Choose a project you manage." });
-    if (!canManageProject(req, project!)) fail(403, "FORBIDDEN", "You can only create tasks in projects you manage.");
+    // Every field is optional: no project means the organization's "General tasks" project.
+    let project: T.Project | undefined;
+    if (!body.projectId) project = generalProject(req);
+    else {
+      project = db.projects.find((p) => p.id === body.projectId);
+      if (!project || !canSeeProject(req, project)) validation({ projectId: "Choose a project you manage." });
+      if (!canManageProject(req, project!)) fail(403, "FORBIDDEN", "You can only create tasks in projects you manage.");
+    }
     ensureProjectWritable(project!);
     const e: Record<string, string> = {};
-    if (!String(body.title ?? "").trim()) e.title = "A title is required.";
-    if (!body.dueAt || Number.isNaN(Date.parse(body.dueAt))) e.dueAt = "A due date and time is required.";
-    const pts = String(body.baselinePoints ?? "");
+    const dueRaw = String(body.dueAt ?? "").trim();
+    if (dueRaw && Number.isNaN(Date.parse(dueRaw))) e.dueAt = "Enter a valid due date and time.";
+    const pts = String(body.baselinePoints ?? "").trim() || "0";
     if (!/^\d+(\.\d{1,2})?$/.test(pts)) e.baselinePoints = "Planned output points must be a number with up to 2 decimals.";
     if (body.assigneeId && !activeEmployee(db, body.assigneeId)) e.assigneeId = "Assignment to an inactive employee is rejected.";
     if (body.reviewerId && !activeEmployee(db, body.reviewerId)) e.reviewerId = "The reviewer is not an active employee.";
@@ -459,19 +487,21 @@ const taskRoutes = [
     if (deps.some((d) => !db.tasks.some((t) => t.id === d))) e.dependencyIds = "Unknown predecessor task.";
     const checklist = normalizeChecklist(body.acceptanceChecklist);
     const draft: Partial<T.Task> = {
-      projectId: body.projectId, brief: body.brief, assigneeId: body.assigneeId || undefined, reviewerId: body.reviewerId || undefined,
+      projectId: project!.id, brief: body.brief, assigneeId: body.assigneeId || undefined, reviewerId: body.reviewerId || undefined,
       estimateMinutes: body.estimateMinutes ? Number(body.estimateMinutes) : undefined, noEstimateReason: body.noEstimateReason, acceptanceChecklist: checklist,
     };
     const assignNow = !!body.assignNow;
     if (assignNow) Object.assign(e, validateAssignment(db, draft));
     if (Object.keys(e).length) validation(e);
+    if (assignNow && !draft.reviewerId) draft.reviewerId = defaultReviewer(db, project!.id, draft.assigneeId);
     const now = nowIso();
+    const due = dueRaw ? new Date(dueRaw).toISOString() : null;
     const t: T.Task = {
       id: uuid(), organizationId: db.organization.id, createdAt: now, updatedAt: now, version: 1,
-      projectId: project!.id, title: String(body.title).trim(), brief: String(body.brief ?? "").trim(), acceptanceChecklist: checklist,
+      projectId: project!.id, title: String(body.title ?? "").trim() || "Untitled task", brief: String(body.brief ?? "").trim(), acceptanceChecklist: checklist,
       assigneeId: draft.assigneeId, reviewerId: draft.reviewerId, state: "DRAFT", priority: (body.priority as T.Priority) || "MEDIUM",
       baselinePoints: Number(pts).toFixed(2), estimateMinutes: draft.estimateMinutes, noEstimateReason: body.noEstimateReason?.trim() || undefined,
-      baselineDueAt: new Date(body.dueAt).toISOString(), dueAt: new Date(body.dueAt).toISOString(), baselineVersion: 1, rubricVersion: RUBRIC_V1.version, dependencyIds: deps,
+      baselineDueAt: due, dueAt: due, baselineVersion: 1, rubricVersion: RUBRIC_V1.version, dependencyIds: deps,
     };
     db.tasks.push(t);
     db.taskEvents.push({ id: uuid(), taskId: t.id, transition: "create", actorId: me.employee?.id ?? me.user.id, toState: "DRAFT", occurredAt: now, resultingVersion: 1 });
@@ -522,12 +552,13 @@ const taskRoutes = [
     const reason = String(body.reason ?? "").trim();
     const hasSubmission = db.submissions.some((s) => s.taskId === t.id && s.state !== "DRAFT");
     const e: Record<string, string> = {};
-    if (body.title !== undefined && !String(body.title).trim()) e.title = "A title is required.";
     if (body.assigneeId !== undefined && body.assigneeId && !activeEmployee(db, body.assigneeId)) e.assigneeId = "Assignment to an inactive employee is rejected.";
     if (body.reviewerId !== undefined && body.reviewerId && !activeEmployee(db, body.reviewerId)) e.reviewerId = "The reviewer is not an active employee.";
-    if (body.baselinePoints !== undefined && !/^\d+(\.\d{1,2})?$/.test(String(body.baselinePoints))) e.baselinePoints = "Enter a number with up to 2 decimals.";
+    if (body.baselinePoints !== undefined && String(body.baselinePoints ?? "").trim() !== "" && !/^\d+(\.\d{1,2})?$/.test(String(body.baselinePoints).trim())) e.baselinePoints = "Enter a number with up to 2 decimals.";
     const pointsChange = body.baselinePoints !== undefined && Number(body.baselinePoints).toFixed(2) !== t.baselinePoints;
-    const dueChange = body.dueAt !== undefined && new Date(body.dueAt).toISOString() !== t.dueAt;
+    if (body.dueAt && Number.isNaN(Date.parse(body.dueAt))) e.dueAt = "Enter a valid due date and time.";
+    const newDue = body.dueAt ? new Date(body.dueAt).toISOString() : null;
+    const dueChange = body.dueAt !== undefined && !e.dueAt && newDue !== t.dueAt;
     const assigneeChange = body.assigneeId !== undefined && (body.assigneeId || undefined) !== t.assigneeId;
     const reviewerChange = body.reviewerId !== undefined && (body.reviewerId || undefined) !== t.reviewerId;
     if (pointsChange && t.state !== "DRAFT" && t.actualStartAt && reason.length < 3) e.reason = "Changing planned output points after work begins requires a reason.";
@@ -537,7 +568,7 @@ const taskRoutes = [
     if (Object.keys(e).length) validation(e);
 
     const before = { title: t.title, assigneeId: t.assigneeId, reviewerId: t.reviewerId, dueAt: t.dueAt, baselinePoints: t.baselinePoints, priority: t.priority };
-    if (body.title !== undefined) t.title = String(body.title).trim();
+    if (body.title !== undefined) t.title = String(body.title ?? "").trim() || "Untitled task";
     if (body.brief !== undefined) t.brief = String(body.brief).trim();
     if (body.acceptanceChecklist !== undefined) {
       if (t.state !== "DRAFT" && hasSubmission) validation({ acceptanceChecklist: "Acceptance criteria are frozen once work has been submitted." });
@@ -550,7 +581,7 @@ const taskRoutes = [
     if (assigneeChange) t.assigneeId = body.assigneeId || undefined;
     if (reviewerChange) t.reviewerId = body.reviewerId || undefined;
     if (dueChange) {
-      t.dueAt = new Date(body.dueAt).toISOString();
+      t.dueAt = newDue;
       if (t.state === "DRAFT") t.baselineDueAt = t.dueAt;
     }
     if (pointsChange) {
@@ -608,6 +639,7 @@ const taskRoutes = [
       case "assign": {
         const e = validateAssignment(db, t);
         if (Object.keys(e).length) validation(e, "Complete the required fields before assignment.");
+        t.reviewerId ??= defaultReviewer(db, t.projectId, t.assigneeId);
         t.state = "ASSIGNED";
         addEvent(req, t, "assign", from, "ASSIGNED");
         notifyEmployee(db, t.assigneeId, { kind: "ASSIGNMENT", title: `New task: ${t.title}`, body: `${me.employee?.displayName ?? "A manager"} assigned you a task.`, href: `/tasks/${t.id}` });
@@ -764,6 +796,7 @@ const submissionRoutes = [
     checkVersion(req, t);
     if (s!.state !== "DRAFT") fail(409, "INVALID_TRANSITION", "This version was already submitted.");
     if (!["IN_PROGRESS", "REVISION_REQUESTED"].includes(t.state)) fail(409, "INVALID_TRANSITION", "The task isn't accepting submissions right now.", { latest: t });
+    if (!t.reviewerId) fail(409, "INVALID_TRANSITION", "This task has no reviewer yet. Ask the project manager to set one.", { latest: t });
     const summary = String(body.summary ?? s!.summary ?? "").trim();
     const e: Record<string, string> = {};
     if (summary.length < 10) e.summary = "Describe the delivered work (at least 10 characters).";

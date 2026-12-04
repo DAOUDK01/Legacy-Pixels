@@ -58,10 +58,11 @@ final class TaskTransitions
 
         switch ($action) {
             case 'assign':
-                $errors = TaskService::assignmentErrors($task->project_id, $task->brief, $task->assignee_id, $task->reviewer_id, $task->estimate_minutes, $task->no_estimate_reason, $task->acceptance_checklist ?? []);
+                $errors = TaskService::assignmentErrors($task->assignee_id, $task->reviewer_id);
                 if ($errors) {
                     Api::validation($errors, 'Complete the required fields before assignment.');
                 }
+                $task->reviewer_id ??= TaskService::defaultReviewer($project, $task->assignee_id);
                 $task->state = 'ASSIGNED';
                 History::task($task, 'assign', $from, 'ASSIGNED');
                 Notifier::employee($task->assignee_id, 'ASSIGNMENT', "New task: {$task->title}", WorkAccess::actorName().' assigned you a task.', "/tasks/{$task->id}");

@@ -55,7 +55,7 @@ export default function DashboardPage() {
                               <TD><Link href={`/tasks/${t.id}`} className="font-medium text-slate-900 hover:text-brand-700 hover:underline dark:text-slate-100">{t.title}</Link></TD>
                               <TD><StateBadge state={t.state} /></TD>
                               <TD><PriorityBadge priority={t.priority} /></TD>
-                              <TD className={isOverdue(t.dueAt) && t.state !== "SUBMITTED" ? "font-medium text-red-600" : ""}>{fmtDateTime(t.dueAt)}</TD>
+                              <TD className={isOverdue(t.dueAt) && t.state !== "SUBMITTED" ? "font-medium text-red-600" : ""}>{t.dueAt ? fmtDateTime(t.dueAt) : "No due date"}</TD>
                             </TR>
                           ))}
                         </TBody>
