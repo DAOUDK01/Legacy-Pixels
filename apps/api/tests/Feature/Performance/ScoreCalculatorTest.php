@@ -130,6 +130,28 @@ class ScoreCalculatorTest extends TestCase
         $this->assertNotNull($zero->id);
     }
 
+    public function test_a_task_without_a_due_date_counts_in_the_period_it_was_approved(): void
+    {
+        $this->accepted('hira', '2025-06-10', '10.00', '90.00');
+        // Undated, approved inside the period: counts for output and quality, never for deadlines.
+        $inside = $this->task('hira', '2025-06-12', '5.00', 'SUBMITTED', ['baseline_due_at' => null, 'due_at' => null]);
+        $this->approve($inside, $this->submit($inside, '2025-06-12'), '80.00', '2025-06-12');
+        // Undated, approved after the period: belongs to that later period only.
+        $later = $this->task('hira', '2025-06-12', '7.00', 'SUBMITTED', ['baseline_due_at' => null, 'due_at' => null]);
+        $this->approve($later, $this->submit($later, '2025-07-15'), '50.00', '2025-07-15');
+        // Undated and not approved yet: no period at all.
+        $this->task('hira', '2025-06-12', '9.00', 'IN_PROGRESS', ['baseline_due_at' => null, 'due_at' => null]);
+
+        $c = $this->byKey($this->compute('hira')['components']);
+        $this->assertSame([15, 15], [$c['O']['numerator'], $c['O']['denominator']]);
+        $this->assertSame([1300, 15], [$c['Q']['numerator'], $c['Q']['denominator']]);
+        $this->assertSame([10, 10], [$c['D']['numerator'], $c['D']['denominator']]);
+
+        $july = $this->byKey($this->compute('hira', '2025-07-01', '2025-07-31')['components']);
+        $this->assertSame([7, 7], [$july['O']['numerator'], $july['O']['denominator']]);
+        $this->assertNull($july['D']['value']);
+    }
+
     public function test_a_zero_point_task_cannot_skew_quality(): void
     {
         $this->accepted('hira', '2025-06-10', '10.00', '90.00');
