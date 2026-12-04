@@ -59,7 +59,7 @@ export default function ProjectsPage() {
                     <TD><span className="font-mono text-xs">{p.code}</span></TD>
                     <TD><Person id={p.managerId} /></TD>
                     <TD><StateBadge state={p.state} /></TD>
-                    <TD className="whitespace-nowrap text-xs">{fmtDate(p.plannedStart)} – {fmtDate(p.plannedEnd)}</TD>
+                    <TD className="whitespace-nowrap text-xs">{fmtDate(p.plannedStart)}{p.plannedEnd ? ` – ${fmtDate(p.plannedEnd)}` : " onwards"}</TD>
                     <TD>
                       <div className="flex items-center gap-2">
                         <Progress value={p.taskCounts.completed} max={p.taskCounts.total || 1} tone="green" label={`${p.name} completion`} />

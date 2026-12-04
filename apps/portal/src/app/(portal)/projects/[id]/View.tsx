@@ -47,7 +47,7 @@ function Workspace({ d }: { d: ProjectDetail }) {
       <PageHeader
         breadcrumbs={[{ label: "Projects", href: "/projects" }, { label: p.code }]}
         title={<span className="flex flex-wrap items-center gap-3">{p.name} <StateBadge state={p.state} /></span>}
-        description={<span className="flex flex-wrap items-center gap-2"><span className="font-mono">{p.code}</span>{p.externalReference && <><span>·</span><span>{p.externalReference}</span></>}<span>·</span>{fmtDate(p.plannedStart)} – {fmtDate(p.plannedEnd)}</span>}
+        description={<span className="flex flex-wrap items-center gap-2"><span className="font-mono">{p.code}</span>{p.externalReference && <><span>·</span><span>{p.externalReference}</span></>}<span>·</span>{fmtDate(p.plannedStart)}{p.plannedEnd ? ` – ${fmtDate(p.plannedEnd)}` : " onwards"}</span>}
         actions={
           <div className="flex flex-wrap gap-2">
             {d.permissions.canManage && <Button variant="outline" icon={<Pencil className="h-4 w-4" />} onClick={() => setEditingHeader(true)}>Edit</Button>}
@@ -94,7 +94,7 @@ function Workspace({ d }: { d: ProjectDetail }) {
             <DL
               items={[
                 { label: "Manager", value: <Person id={p.managerId} showTitle /> },
-                { label: "Target dates", value: `${fmtDate(p.plannedStart)} – ${fmtDate(p.plannedEnd)}` },
+                { label: "Target dates", value: p.plannedEnd ? `${fmtDate(p.plannedStart)} – ${fmtDate(p.plannedEnd)}` : `From ${fmtDate(p.plannedStart)}` },
                 { label: "Description", value: p.brief || "—" },
                 { label: "Accepted output", value: `${points(d.tasks.filter((t) => ["APPROVED", "COMPLETED"].includes(t.state)))} of ${points(d.tasks.filter((t) => t.state !== "CANCELLED"))} points` },
               ]}

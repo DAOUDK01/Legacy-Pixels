@@ -251,8 +251,7 @@ const projectRoutes = [
     if (!activeEmployee(db, body.managerId)) e.managerId = "Choose an active manager.";
     else if (scopeOf(me, "project.manage") === "team" && body.managerId !== me.employee?.id) e.managerId = "Team managers can only create projects they manage.";
     if (!body.plannedStart) e.plannedStart = "Target start date is required.";
-    if (!body.plannedEnd) e.plannedEnd = "Target end date is required.";
-    else if (body.plannedStart && body.plannedEnd < body.plannedStart) e.plannedEnd = "End date must be on or after the start date.";
+    if (body.plannedEnd && body.plannedStart && body.plannedEnd < body.plannedStart) e.plannedEnd = "End date must be on or after the start date.";
     const memberIds: string[] = Array.isArray(body.memberIds) ? body.memberIds : [];
     if (memberIds.length === 0) e.memberIds = "Add at least one member.";
     if (memberIds.some((m) => !activeEmployee(db, m))) e.memberIds = "All members must be active employees.";
@@ -261,7 +260,7 @@ const projectRoutes = [
     const p: T.Project = {
       id: uuid(), organizationId: db.organization.id, createdAt: now, updatedAt: now, version: 1,
       code, name: String(body.name).trim(), brief: body.brief?.trim() || undefined, externalReference: body.externalReference?.trim() || undefined,
-      managerId: body.managerId, state: "DRAFT", plannedStart: body.plannedStart, plannedEnd: body.plannedEnd, memberIds, taskCounts: { total: 0, completed: 0 },
+      managerId: body.managerId, state: "DRAFT", plannedStart: body.plannedStart, plannedEnd: body.plannedEnd || null, memberIds, taskCounts: { total: 0, completed: 0 },
     };
     db.projects.push(p);
     audit(req, "project.create", "Project", p.id, { after: { code, name: p.name } });
@@ -318,8 +317,8 @@ const projectRoutes = [
     if (body.name !== undefined && !String(body.name).trim()) e.name = "A title is required.";
     if (body.managerId !== undefined && !activeEmployee(db, body.managerId)) e.managerId = "Choose an active manager.";
     const start = body.plannedStart ?? p.plannedStart;
-    const end = body.plannedEnd ?? p.plannedEnd;
-    if (end < start) e.plannedEnd = "End date must be on or after the start date.";
+    const end = body.plannedEnd === undefined ? p.plannedEnd : body.plannedEnd || null;
+    if (end && end < start) e.plannedEnd = "End date must be on or after the start date.";
     if (body.memberIds !== undefined && (!Array.isArray(body.memberIds) || body.memberIds.length === 0)) e.memberIds = "Add at least one member.";
     if (Object.keys(e).length) validation(e);
     const before = { name: p.name, managerId: p.managerId, plannedStart: p.plannedStart, plannedEnd: p.plannedEnd, memberIds: p.memberIds };

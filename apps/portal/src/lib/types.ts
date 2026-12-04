@@ -148,7 +148,7 @@ export interface Project extends Versioned {
   managerId: UUID;
   state: ProjectState;
   plannedStart: ISODate;
-  plannedEnd: ISODate;
+  plannedEnd: ISODate | null;
   archivedAt?: ISODateTime;
   memberIds: UUID[];
   taskCounts: { total: number; completed: number };
