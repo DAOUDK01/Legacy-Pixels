@@ -191,7 +191,7 @@ class AuthController extends Controller
         if (hash_equals($data['currentPassword'], $data['newPassword'])) {
             Api::validation(['newPassword' => 'Choose a password different from the current one.']);
         }
-        $user->forceFill(['password' => Hash::make($data['newPassword']), 'password_changed_at' => now()])->save();
+        $user->forceFill(['password' => Hash::make($data['newPassword']), 'password_changed_at' => now(), 'must_change_password' => false])->save();
         // Sign out every other session of this user.
         \App\Models\AuthSession::query()->where('user_id', $user->id)->where('id', '!=', Ctx::get()->session->id)->whereNull('revoked_at')->update(['revoked_at' => now()]);
         Audit::log('auth.password.change', 'User', $user->id);

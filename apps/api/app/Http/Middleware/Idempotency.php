@@ -20,6 +20,12 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class Idempotency
 {
+    /**
+     * Request attribute a controller sets when its response carries a secret shown only once (a
+     * generated password): the response is then not kept for replay, so the secret is never at rest.
+     */
+    public const NO_STORE = 'idempotency.no_store';
+
     public function handle(Request $request, Closure $next): Response
     {
         $key = (string) $request->header('Idempotency-Key', '');
@@ -71,7 +77,9 @@ class Idempotency
         }
 
         // Keep deterministic outcomes; let the client retry server/dependency failures with the same key.
-        if ($response->getStatusCode() < 500 && $response instanceof JsonResponse) {
+        if ($request->attributes->get(self::NO_STORE) === true) {
+            $existing->delete();
+        } elseif ($response->getStatusCode() < 500 && $response instanceof JsonResponse) {
             $existing->forceFill(['status_code' => $response->getStatusCode(), 'response' => $response->getData(true)])->save();
         } else {
             $existing->delete();

@@ -395,6 +395,13 @@ function impactPreview(db: MockDb, p: T.PolicyVersion): string {
 
 /* ------------------------------------------------------------ routes */
 
+/** Readable demo password in the same shape as the API's generated ones. */
+function demoPassword(): string {
+  const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+  const pick = (n: number) => Array.from({ length: n }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
+  return `${pick(4)}-${pick(5)}-${pick(5)}`;
+}
+
 const ROLE_KEYS: T.RoleKey[] = ["OWNER", "ADMIN", "HR", "PAYROLL", "MANAGER", "REVIEWER", "EMPLOYEE", "AUDITOR"];
 
 export const adminRoutes = [
@@ -451,6 +458,81 @@ export const adminRoutes = [
     audit(req, "user.deactivate", "User", u!.id, { reason: req.body.reason });
     notifyRole(req.db, "OWNER", { kind: "SECURITY", title: "Account deactivated", body: `${e?.displayName ?? u!.email} was deactivated; sessions and device keys revoked.`, href: "/admin?tab=roles", mandatory: true });
     return { ok: true };
+  }),
+
+  /* ---------------------------------------- logins created by an administrator (no real hashing in the demo) */
+  route("POST", "/accounts", (req) => {
+    if (!can(req.me, "user.invite") && !req.me.roles.includes("OWNER")) fail(403, "FORBIDDEN", "You do not have permission to perform this action.");
+    const b = req.body as { email?: string; displayName?: string; role?: T.RoleKey; teamId?: string; title?: string; password?: string };
+    const email = (b.email ?? "").trim().toLowerCase();
+    const name = (b.displayName ?? "").trim();
+    const role = b.role as T.RoleKey;
+    const errs: Record<string, string> = {};
+    if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) errs.email = "Enter a valid work email.";
+    else if (req.db.users.some((u) => u.email.toLowerCase() === email && u.status !== "INVITED")) errs.email = "This person already has an account.";
+    if (!name) errs.displayName = "Enter the full name.";
+    if (!ROLE_KEYS.includes(role)) errs.role = "Choose a role.";
+    if (b.password && b.password.length < 12) errs.password = "Use at least 12 characters, or leave it empty to generate one.";
+    if (b.teamId && !req.db.teams.some((t) => t.id === b.teamId)) errs.teamId = "Choose a team.";
+    if (Object.keys(errs).length) validation(errs);
+    if (PRIVILEGED_ROLES.includes(role) && !req.me.roles.includes("OWNER")) fail(403, "FORBIDDEN", "Only the owner can create accounts with privileged roles.");
+
+    for (const i of req.db.invitations) if (i.status === "PENDING" && i.email.toLowerCase() === email) i.status = "REVOKED";
+    let user = req.db.users.find((u) => u.email.toLowerCase() === email);
+    if (!user) {
+      user = { id: uuid(), email, status: "ACTIVE", mfaEnrolled: false };
+      req.db.users.push(user);
+    }
+    user.status = "ACTIVE";
+    const team = req.db.teams.find((t) => t.id === b.teamId);
+    let employee = req.db.employees.find((e) => e.userId === user!.id);
+    if (role !== "AUDITOR") {
+      if (!employee) {
+        const max = Math.max(0, ...req.db.employees.map((e) => Number(/^LP-(\d+)$/.exec(e.employeeCode)?.[1] ?? 0)));
+        employee = {
+          ...orgBase(req.db), id: uuid(), userId: user.id, employeeCode: `LP-${String(max + 1).padStart(3, "0")}`, displayName: name, title: b.title?.trim() ?? "",
+          teamId: team?.id, managerId: team?.managerEmployeeId, workEmail: email, startDate: new Date().toISOString().slice(0, 10), employmentStatus: "ACTIVE",
+          timezone: req.db.organization.timezone, avatarColor: "#475569",
+        };
+        req.db.employees.push(employee);
+        team?.memberIds.push(employee.id);
+      } else {
+        Object.assign(employee, { displayName: name, employmentStatus: "ACTIVE" as const, ...(b.title?.trim() ? { title: b.title.trim() } : {}) });
+      }
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    for (const r of req.db.roleAssignments) if (r.userId === user.id && (!r.validTo || r.validTo >= today)) r.validTo = today;
+    for (const r of role === "AUDITOR" || role === "EMPLOYEE" ? [role] : [role, "EMPLOYEE" as T.RoleKey]) {
+      const scopeType: T.ScopeType = r === "MANAGER" ? "team" : r === "REVIEWER" ? "project" : r === "EMPLOYEE" ? "self" : "organization";
+      req.db.roleAssignments.push({
+        ...orgBase(req.db), id: uuid(), userId: user.id, role: r, scopeType, scopeId: scopeType === "team" ? team?.id : undefined, validFrom: today,
+        validTo: r === "AUDITOR" ? addDays(today, 30) : undefined, approvedBy: req.me.user.id,
+      });
+    }
+    req.db.mustChangePassword = Array.from(new Set([...(req.db.mustChangePassword ?? []), user.id]));
+    audit(req, "account.create", "User", user.id, { after: { email, displayName: name, role, teamId: team?.id } });
+    const origin = typeof window === "undefined" ? "" : window.location.origin;
+    return {
+      employee: employee && role !== "AUDITOR" ? { ...employee, teamName: team?.name, roles: rolesForUser(req.db, user.id) } : null,
+      user: { id: user.id, email, displayName: name, status: user.status, roles: rolesForUser(req.db, user.id) },
+      password: b.password || demoPassword(),
+      signInUrl: `${origin}${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/login/`,
+    };
+  }),
+  route("POST", "/users/:id/password", (req) => {
+    const owner = req.me.roles.includes("OWNER");
+    if (!owner && !can(req.me, "user.invite") && !can(req.me, "user.deactivate")) fail(403, "FORBIDDEN", "You do not have permission to perform this action.");
+    const password = (req.body as { password?: string }).password;
+    if (password && password.length < 12) validation({ password: "Use at least 12 characters, or leave it empty to generate one." });
+    const u = req.db.users.find((x) => x.id === req.params.id);
+    if (!u) fail(404, "NOT_FOUND", "User not found.");
+    if (u!.id === req.me.user.id) fail(422, "POLICY_BLOCKED", "Change your own password from your account page.");
+    if (!owner && rolesForUser(req.db, u!.id).some((r) => PRIVILEGED_ROLES.includes(r))) fail(403, "FORBIDDEN", "Only the owner can reset a privileged user's password.");
+    if (u!.status === "INVITED") fail(409, "INVALID_TRANSITION", "This account has not been set up yet.");
+    req.db.mustChangePassword = Array.from(new Set([...(req.db.mustChangePassword ?? []), u!.id]));
+    audit(req, "account.password.reset", "User", u!.id);
+    const origin = typeof window === "undefined" ? "" : window.location.origin;
+    return { email: u!.email, password: password || demoPassword(), signInUrl: `${origin}${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/login/` };
   }),
 
   /* ---------------------------------------- teams */

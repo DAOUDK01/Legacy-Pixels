@@ -19,6 +19,7 @@ import {
 import { Person, StateBadge, humanize } from "@/components/domain";
 import { useToast } from "@/components/ui/toast";
 import { InviteDialog } from "@/components/people/InviteButton";
+import { ResetPasswordDialog, useCanResetPassword, type ResetTarget } from "@/components/people/ResetPasswordDialog";
 import { DeleteAction, DeleteDialog } from "@/components/DeleteAction";
 import { formatPolicyValue, fromFormValues, policyFields, toFormValues, type PolicyField } from "@/lib/policySchema";
 
@@ -142,6 +143,8 @@ export function RolesPanel() {
   const [ending, setEnding] = useState<RA | null>(null);
   const [revoking, setRevoking] = useState<Invitation | null>(null);
   const [deactivating, setDeactivating] = useState<{ id: string; name: string } | null>(null);
+  const [resetting, setResetting] = useState<ResetTarget | null>(null);
+  const canReset = useCanResetPassword();
   const end = useApiMutation("POST", "/role-assignments/x/end", { invalidate: ["/role-assignments", "/users"], onSuccess: () => { toast({ tone: "success", title: "Role ended" }); setEnding(null); } });
   const revoke = useApiMutation("POST", "/invitations/x/revoke", { invalidate: ["/invitations"], onSuccess: () => { toast({ tone: "success", title: "Invitation revoked" }); setRevoking(null); } });
   const deact = useApiMutation("POST", "/users/x/deactivate", { invalidate: ["/users", "/employees", "/lookups"], onSuccess: () => { toast({ tone: "success", title: "Account deactivated", body: "Sessions and device keys were revoked." }); setDeactivating(null); } });
@@ -179,7 +182,7 @@ export function RolesPanel() {
       {me.data?.roles.includes("OWNER") && <CapabilityGrantsCard />}
       {can(me.data, "user.invite") && (
         <Card>
-          <CardHeader title="Invitations" description="Expired or reused links fail. Accounts link by identity-provider subject, not email alone." actions={<Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setInviting(true)}>Invite</Button>} />
+          <CardHeader title="Invitations" description="Invitation links sent earlier. New employees now get a login directly from Add employee; a pending invitation is withdrawn when you create that person's login." actions={<Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setInviting(true)}>Add employee</Button>} />
           <QueryState query={invs} empty={(d) => d.items.length === 0} emptyTitle="No invitations">
             {(d) => (
               <Table>
@@ -202,7 +205,7 @@ export function RolesPanel() {
       )}
       {can(me.data, "role.assign") && (
         <Card>
-          <CardHeader title="Accounts" description="Deactivation revokes portal sessions, refresh tokens and device keys immediately and preserves historical attribution." />
+          <CardHeader title="Accounts" description="Reset password gives the person a new one-time password to change after signing in. Deactivation revokes portal sessions, refresh tokens and device keys immediately and preserves historical attribution." />
           <QueryState query={users}>
             {(d) => (
               <Table>
@@ -214,7 +217,10 @@ export function RolesPanel() {
                       <TD><StateBadge state={u.status} /></TD>
                       <TD>{u.mfaEnrolled ? <Badge tone="green">Enrolled</Badge> : u.roles.some((r) => PRIVILEGED_ROLES.includes(r)) ? <Badge tone="red">Required</Badge> : <span className="text-xs text-slate-400">Not required</span>}</TD>
                       <TD className="text-xs">{u.lastLogin ? relativeTime(u.lastLogin) : "—"}</TD>
-                      <TD className="text-right">{u.status === "ACTIVE" && u.id !== me.data?.user.id && !u.roles.includes("OWNER") && can(me.data, "user.deactivate") && <Button size="sm" variant="ghost" onClick={() => setDeactivating({ id: u.id, name: u.name })}>Deactivate</Button>}</TD>
+                      <TD className="whitespace-nowrap text-right">
+                        {canReset({ userId: u.id, roles: u.roles, status: u.status }) && <Button size="sm" variant="ghost" onClick={() => setResetting({ userId: u.id, name: u.name, email: u.email, roles: u.roles })}>Reset password</Button>}
+                        {u.status === "ACTIVE" && u.id !== me.data?.user.id && !u.roles.includes("OWNER") && can(me.data, "user.deactivate") && <Button size="sm" variant="ghost" onClick={() => setDeactivating({ id: u.id, name: u.name })}>Deactivate</Button>}
+                      </TD>
                     </TR>
                   ))}
                 </TBody>
@@ -225,6 +231,7 @@ export function RolesPanel() {
       )}
       {assigning && <AssignRoleDialog onClose={() => setAssigning(false)} />}
       <InviteDialog open={inviting} onClose={() => setInviting(false)} />
+      <ResetPasswordDialog target={resetting} onClose={() => setResetting(null)} />
       <ConfirmDialog open={!!ending} onClose={() => { setEnding(null); end.reset(); }} title={`End ${ending ? ROLE_LABELS[ending.role] : ""} role for ${ending?.userName}?`} description="The grant ends today. Cached tokens are denied on the next request." tone="danger" confirmLabel="End role" requireReason loading={end.isPending} error={end.error?.body.message} onConfirm={(reason) => end.mutate({ path: `/role-assignments/${ending!.id}/end`, body: { reason } })} />
       <ConfirmDialog open={!!revoking} onClose={() => { setRevoking(null); revoke.reset(); }} title={`Revoke invitation for ${revoking?.email}?`} tone="danger" confirmLabel="Revoke" requireReason loading={revoke.isPending} error={revoke.error?.body.message} onConfirm={(reason) => revoke.mutate({ path: `/invitations/${revoking!.id}/revoke`, body: { reason } })} />
       <ConfirmDialog open={!!deactivating} onClose={() => { setDeactivating(null); deact.reset(); }} title={`Deactivate ${deactivating?.name}?`} description="Revokes sessions and device keys and stops tracking. Submissions and payroll records are kept. Direct Drive access must be removed and verified separately." tone="danger" confirmLabel="Deactivate" requireReason loading={deact.isPending} error={deact.error?.body.message} onConfirm={(reason) => deact.mutate({ path: `/users/${deactivating!.id}/deactivate`, body: { reason } })} />

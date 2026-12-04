@@ -16,6 +16,7 @@ import {
   Dialog, LoadingState, Notice, PageHeader, QueryState, Select, Table, TBody, TD, TH, THead, TR, Tabs,
 } from "@/components/ui";
 import { DeleteAction } from "@/components/DeleteAction";
+import { ResetPasswordButton } from "@/components/people/ResetPasswordDialog";
 import { StateBadge, VersionConflictDialog, humanize } from "@/components/domain";
 import { useToast } from "@/components/ui/toast";
 
@@ -56,6 +57,9 @@ function ProfilePage({ id }: { id: string }) {
             <StateBadge state={e.employmentStatus} />
             {can(me.data, "role.assign") && <ButtonLink href="/admin?tab=roles" icon={<ShieldCheck className="h-4 w-4" />}>Roles & permissions</ButtonLink>}
             {can(me.data, "employee.manage") && <Button variant="outline" icon={<Pencil className="h-4 w-4" />} onClick={() => setEditing(true)}>Edit details</Button>}
+            {e.userId && (
+              <ResetPasswordButton target={{ userId: e.userId, name: e.displayName, email: e.workEmail, roles: e.roles, status: e.employmentStatus === "INVITED" ? "INVITED" : undefined }} />
+            )}
             {can(me.data, "employee.manage") && !e.isSelf && !e.roles.includes("OWNER") && (
               <DeleteAction
                 path={`/employees/${e.id}`}

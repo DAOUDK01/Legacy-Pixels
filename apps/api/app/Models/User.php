@@ -15,13 +15,14 @@ class User extends BaseModel
     /** Never include credential material in arrays/JSON (audit payloads, debugging). */
     protected $hidden = ['password'];
 
-    protected array $apiHidden = ['provider_issuer', 'provider_subject', 'password', 'password_changed_at', 'failed_logins', 'locked_until', 'organization_id', 'created_at', 'updated_at'];
+    protected array $apiHidden = ['provider_issuer', 'provider_subject', 'password', 'password_changed_at', 'failed_logins', 'locked_until', 'must_change_password', 'organization_id', 'created_at', 'updated_at'];
 
     protected function casts(): array
     {
         return [
             'last_login' => 'datetime',
             'mfa_enrolled' => 'boolean',
+            'must_change_password' => 'boolean',
         ];
     }
 

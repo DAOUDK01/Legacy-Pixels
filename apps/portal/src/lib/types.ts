@@ -88,6 +88,8 @@ export interface Me {
   organization: Organization;
   authTime: ISODateTime;
   sessionExpiresAt: ISODateTime;
+  /** Set when an administrator created the login or reset the password: the user should choose their own. */
+  mustChangePassword?: boolean;
 }
 
 export interface Invitation {

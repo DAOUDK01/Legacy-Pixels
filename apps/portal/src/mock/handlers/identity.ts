@@ -221,6 +221,16 @@ export const identityRoutes = [
   }),
 
   /** Re-authentication for sensitive approvals (must be within 10 minutes). */
+  /** Demo: there are no real passwords; changing one clears the "change the password you were given" flag. */
+  route("POST", "/auth/password", (req) => {
+    const { currentPassword, newPassword } = req.body as { currentPassword?: string; newPassword?: string };
+    if (!currentPassword) validation({ currentPassword: "Current password is incorrect." });
+    if (!newPassword || newPassword.length < 12) validation({ newPassword: "Use at least 12 characters." });
+    if (currentPassword === newPassword) validation({ newPassword: "Choose a password different from the current one." });
+    req.db.mustChangePassword = (req.db.mustChangePassword ?? []).filter((id) => id !== req.me.user.id);
+    audit(req, "auth.password.change", "User", req.me.user.id);
+    return { ok: true };
+  }),
   route("POST", "/auth/reauth", (req) => {
     const s = readSession();
     if (!s) fail(401, "AUTH_REQUIRED", "Please sign in.");

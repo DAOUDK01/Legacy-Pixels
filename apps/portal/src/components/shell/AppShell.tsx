@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  Bell, ChevronDown, Globe2, LogOut, Menu, Moon, Search, ShieldCheck, Sun, UserRound, WifiOff, X,
+  Bell, ChevronDown, Globe2, KeyRound, LogOut, Menu, Moon, Search, ShieldCheck, Sun, UserRound, WifiOff, X,
 } from "lucide-react";
 import { useApiQuery, useMe } from "@/lib/api/hooks";
 import { api, API_MODE } from "@/lib/api/transport";
@@ -59,6 +59,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="lg:pl-64">
         <Topbar me={me.data} onMenu={() => setMobileOpen(true)} />
         <ConnectivityBanner />
+        {me.data.mustChangePassword && <ChangePasswordBanner onAccountPage={pathname === "/account" || pathname === "/account/"} />}
         <main id="main" className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8">
           {children}
         </main>
@@ -340,6 +341,17 @@ function UserMenu({ me }: { me: Me }) {
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Not dismissable: shown until the user replaces the password an administrator gave them. */
+function ChangePasswordBanner({ onAccountPage }: { onAccountPage: boolean }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center justify-center gap-2 bg-amber-100 px-4 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+      <KeyRound className="h-4 w-4" />
+      <span>Please change the password you were given.</span>
+      {!onAccountPage && <Link href="/account" className="font-medium underline underline-offset-2">Change password</Link>}
     </div>
   );
 }

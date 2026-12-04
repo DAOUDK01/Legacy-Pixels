@@ -108,6 +108,7 @@ export function buildMe(db: MockDb, s: MockSession): T.Me | null {
     organization: db.organization,
     authTime: s.authTime,
     sessionExpiresAt: s.expiresAt,
+    mustChangePassword: db.mustChangePassword?.includes(user.id) ?? false,
   };
 }
 
