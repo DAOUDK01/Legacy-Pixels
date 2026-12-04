@@ -107,3 +107,28 @@ describe("soft deletes and edits (mock API)", () => {
     expect(status(() => call(db, user.id, "GET", "/capability-grants"))).toBe(403);
   });
 });
+
+describe("logins created by an administrator (mock API)", () => {
+  it("creates an active login that must change its password, and resets passwords", () => {
+    const db = buildSeed();
+    const created = call(db, "usr-sana", "POST", "/accounts", { email: "noor@legacypixels.test", displayName: "Noor Fatima", role: "EMPLOYEE", teamId: "team-design" }) as {
+      user: { id: string; status: string; roles: string[] }; password: string; signInUrl: string; employee: { displayName: string } | null;
+    };
+    expect(created.user.status).toBe("ACTIVE");
+    expect(created.user.roles).toEqual(["EMPLOYEE"]);
+    expect(created.employee?.displayName).toBe("Noor Fatima");
+    expect(created.password).toMatch(/^[a-z2-9]{4}-[a-z2-9]{5}-[a-z2-9]{5}$/);
+    expect(created.signInUrl).toMatch(/\/login\/$/);
+    const now = new Date().toISOString();
+    expect(buildMe(db, { userId: created.user.id, authTime: now, expiresAt: now, lastActivity: now })?.mustChangePassword).toBe(true);
+
+    expect(status(() => call(db, "usr-sana", "POST", "/accounts", { email: "priv@legacypixels.test", displayName: "Priv", role: "ADMIN" }))).toBe(403);
+    expect(status(() => call(db, "usr-sana", "POST", "/accounts", { email: "ali@legacypixels.test", displayName: "Ali", role: "EMPLOYEE" }))).toBe(400);
+
+    const reset = call(db, "usr-sana", "POST", "/users/usr-ali/password", {}) as { password: string; email: string };
+    expect(reset.email).toBe("ali@legacypixels.test");
+    expect(reset.password).toHaveLength(16);
+    expect(status(() => call(db, "usr-sana", "POST", "/users/usr-bilal/password", {}))).toBe(403);
+    expect(status(() => call(db, "usr-sana", "POST", "/users/usr-sana/password", {}))).toBe(422);
+  });
+});

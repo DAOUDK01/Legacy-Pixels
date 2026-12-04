@@ -63,18 +63,27 @@ final class Invitations
     }
 
     /**
+     * Prepare the account behind an invitation or a directly created login: the user, the employee
+     * record (external auditors have none) and the approved role assignments, replacing whatever an
+     * earlier invitation prepared. With $status INVITED the account stays inert until the invitation
+     * is accepted; with ACTIVE (an administrator created the login) it can sign in straight away.
+     *
      * Must run inside a transaction.
      *
-     * @return array{0:Invitation,1:string} the invitation and the raw single-use token (never stored)
+     * @param  'INVITED'|'ACTIVE'  $status
+     * @return array{0:User,1:?Employee}
      */
-    public static function create(string $email, string $role, ?Team $team, ?string $auditorValidTo = null): array
+    public static function prepareAccount(string $email, string $role, ?Team $team, ?string $auditorValidTo = null, string $status = 'INVITED', ?string $displayName = null, ?string $title = null): array
     {
+        $active = $status === 'ACTIVE';
         $user = User::query()->where('email', $email)->lockForUpdate()->first();
         if ($user === null) {
-            $user = User::query()->create(['email' => $email, 'display_name' => self::nameFromEmail($email), 'status' => 'INVITED', 'mfa_enrolled' => false]);
+            $user = User::query()->create(['email' => $email, 'display_name' => $displayName ?? self::nameFromEmail($email), 'status' => $status, 'mfa_enrolled' => false]);
+        } elseif ($active) {
+            $user->forceFill(['status' => 'ACTIVE'] + ($displayName !== null ? ['display_name' => $displayName] : []))->save();
         }
 
-        // External auditors have no employee record; everyone else gets an INVITED placeholder.
+        // External auditors have no employee record; everyone else gets an employee record (INVITED placeholder for invitations).
         // A deleted employee record still owns the user's link (user_id is unique): re-inviting the person restores it.
         $employee = Employee::withTrashed()->where('user_id', $user->id)->lockForUpdate()->first();
         if ($employee?->trashed()) {
@@ -82,10 +91,10 @@ final class Invitations
                 $employee = null;
             } else {
                 $employee->restore();
-                $employee->forceFill(['employment_status' => 'INVITED', 'end_date' => null, 'start_date' => Tz::today()]);
+                $employee->forceFill(['employment_status' => $status, 'end_date' => null, 'start_date' => Tz::today()]);
                 $employee->version = (int) $employee->version + 1;
                 $employee->save();
-                Audit::log('employee.restore', 'Employee', $employee->id, ['reason' => 'Re-invited', 'after' => ['employmentStatus' => 'INVITED']]);
+                Audit::log('employee.restore', 'Employee', $employee->id, ['reason' => $active ? 'Login created' : 'Re-invited', 'after' => ['employmentStatus' => $status]]);
             }
         }
         if ($role !== 'AUDITOR') {
@@ -93,24 +102,38 @@ final class Invitations
                 $employee = Employee::query()->create([
                     'user_id' => $user->id,
                     'employee_code' => self::nextEmployeeCode(),
-                    'display_name' => $user->display_name ?? self::nameFromEmail($email),
-                    'title' => '',
+                    'display_name' => $displayName ?? $user->display_name ?? self::nameFromEmail($email),
+                    'title' => $title ?? '',
                     'team_id' => $team?->id,
                     'manager_id' => $team?->manager_employee_id,
                     'work_email' => $email,
                     'start_date' => Tz::today(),
-                    'employment_status' => 'INVITED',
+                    'employment_status' => $status,
                     'timezone' => Ctx::timezone(),
                 ]);
                 if ($team !== null) {
                     TeamMembership::query()->create(['team_id' => $team->id, 'employee_id' => $employee->id, 'effective_from' => now()->toDateString()]);
                 }
-            } elseif ($team !== null && $employee->team_id !== $team->id) {
-                $employee->team_id = $team->id;
-                $employee->manager_id = $team->manager_employee_id !== $employee->id ? $team->manager_employee_id : $employee->manager_id;
-                $employee->version = (int) $employee->version + 1;
-                $employee->save();
-                Teams::moveEmployee($employee, $team->id);
+            } else {
+                if ($team !== null && $employee->team_id !== $team->id) {
+                    $employee->team_id = $team->id;
+                    $employee->manager_id = $team->manager_employee_id !== $employee->id ? $team->manager_employee_id : $employee->manager_id;
+                    $employee->version = (int) $employee->version + 1;
+                    $employee->save();
+                    Teams::moveEmployee($employee, $team->id);
+                }
+                if ($active) {
+                    // The invited placeholder becomes the real record.
+                    $employee->forceFill(array_filter([
+                        'employment_status' => $employee->employment_status === 'INVITED' ? 'ACTIVE' : null,
+                        'display_name' => $displayName,
+                        'title' => $title,
+                    ], static fn ($v) => $v !== null));
+                    if ($employee->isDirty()) {
+                        $employee->version = (int) $employee->version + 1;
+                        $employee->save();
+                    }
+                }
             }
         }
 
@@ -130,6 +153,18 @@ final class Invitations
                 'approved_by' => Ctx::userId(),
             ]);
         }
+
+        return [$user, $employee];
+    }
+
+    /**
+     * Must run inside a transaction.
+     *
+     * @return array{0:Invitation,1:string} the invitation and the raw single-use token (never stored)
+     */
+    public static function create(string $email, string $role, ?Team $team, ?string $auditorValidTo = null): array
+    {
+        [, $employee] = self::prepareAccount($email, $role, $team, $auditorValidTo);
 
         $token = Str::random(64);
         $invitation = Invitation::query()->create([

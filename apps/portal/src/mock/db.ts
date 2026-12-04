@@ -65,6 +65,8 @@ export interface MockDb {
   deletedEmployeeIds?: string[];
   /** Owner-granted extra permissions (capability grants). */
   capabilityGrants?: T.CapabilityGrant[];
+  /** Users who must replace a password an administrator gave them (created login or reset). */
+  mustChangePassword?: string[];
   /** Per-user notification preferences (section 15). */
   notificationPrefs?: Record<string, T.NotificationPreferences>;
 }

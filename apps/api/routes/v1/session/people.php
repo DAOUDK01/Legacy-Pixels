@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\V1\People\AccountController;
 use App\Http\Controllers\V1\People\AssetController;
 use App\Http\Controllers\V1\People\CapabilityGrantController;
 use App\Http\Controllers\V1\People\EmployeeController;
@@ -29,6 +30,10 @@ Route::post('/invitations/{id}/revoke', [InvitationController::class, 'revoke'])
 
 Route::get('/users', [UserController::class, 'index']);
 Route::post('/users/{id}/deactivate', [UserController::class, 'deactivate'])->whereUuid('id');
+Route::post('/users/{id}/password', [AccountController::class, 'resetPassword'])->whereUuid('id');
+
+// Logins created directly by an administrator (email + password handed to the employee).
+Route::post('/accounts', [AccountController::class, 'store']);
 
 Route::get('/teams', [TeamController::class, 'index']);
 Route::post('/teams', [TeamController::class, 'store']);

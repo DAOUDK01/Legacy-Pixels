@@ -15,6 +15,8 @@ final class Me
             'organization' => Ctx::org()->toApi(),
             'authTime' => Api::ts($ctx->session?->auth_time),
             'sessionExpiresAt' => Api::ts($ctx->session?->expires_at),
+            // Set when an administrator created the login or reset the password: the portal asks for a new one.
+            'mustChangePassword' => (bool) $ctx->user->must_change_password,
         ];
         if ($ctx->employee !== null) {
             $out['employee'] = $ctx->employee->toApi();

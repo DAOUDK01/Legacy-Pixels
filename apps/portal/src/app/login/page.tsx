@@ -216,7 +216,7 @@ function AcceptInvitation({ token }: { token: string }) {
       ) : info.error || !info.data ? (
         <div className="mt-6 space-y-4">
           <InlineError message={info.error ? errorMessage(info.error) : "This invitation link is no longer valid."} />
-          <p className="text-sm text-slate-600 dark:text-slate-400">Invitation links work once and expire after 7 days. Ask HR or an administrator for a new one, or sign in if you already set a password.</p>
+          <p className="text-sm text-slate-600 dark:text-slate-400">Invitation links work once and expire after 7 days. Ask HR or an administrator for your sign-in details, or sign in if you already have a password.</p>
           <Button variant="outline" onClick={() => router.replace("/login")}>Go to sign in</Button>
         </div>
       ) : (

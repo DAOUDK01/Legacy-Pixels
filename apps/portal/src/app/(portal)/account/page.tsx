@@ -14,6 +14,7 @@ export default function AccountPage() {
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
   const change = useApiMutation("POST", "/auth/password", {
+    // No invalidate list: every query refetches, including /me (clears the "change the password you were given" banner).
     onSuccess: () => {
       toast({ tone: "success", title: "Password changed", body: "Your other sessions were signed out." });
       setCurrent("");
@@ -23,6 +24,7 @@ export default function AccountPage() {
   });
   const mismatch = confirm.length > 0 && confirm !== next;
   const fieldErrors = change.error?.body.fieldErrors ?? {};
+  const mustChange = !!me.data?.mustChangePassword;
 
   return (
     <>
@@ -41,9 +43,16 @@ export default function AccountPage() {
             />
           </CardBody>
         </Card>
-        <Card>
+        <Card id="change-password" className={mustChange ? "ring-2 ring-amber-400 dark:ring-amber-500" : undefined}>
           <CardHeader title="Change password" description="At least 12 characters. Changing it signs out your other sessions." />
           <CardBody>
+            {mustChange && (
+              <div className="mb-4">
+                <Notice tone="amber" title="Choose your own password">
+                  You signed in with a password someone else gave you. Enter it as your current password and choose a new one only you know.
+                </Notice>
+              </div>
+            )}
             <form
               className="space-y-4"
               onSubmit={(e) => {
