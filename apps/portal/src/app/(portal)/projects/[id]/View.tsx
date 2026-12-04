@@ -12,7 +12,7 @@ import { useApiQuery, useMe } from "@/lib/api/hooks";
 import { can } from "@/lib/rbac";
 import { api, ApiError, errorMessage } from "@/lib/api/transport";
 import { TRANSITION_LABELS, type ProjectDetail } from "@/lib/api/work";
-import { fmtDate, fmtDateTime, relativeTime } from "@/lib/time";
+import { fmtDate, fmtDateTime, isOverdue, relativeTime } from "@/lib/time";
 import {
   Badge, Button, ButtonLink, Card, CardBody, CardHeader, ConfirmDialog, DL, EmptyState, Notice, PageHeader, Progress, QueryState, Stat, Tabs, Timeline, cn,
 } from "@/components/ui";
@@ -39,7 +39,7 @@ function Workspace({ d }: { d: ProjectDetail }) {
   const me = useMe();
   const now = Date.now();
   const open = d.tasks.filter((t) => !["APPROVED", "COMPLETED", "CANCELLED"].includes(t.state));
-  const overdue = open.filter((t) => t.state !== "SUBMITTED" && Date.parse(t.dueAt) < now);
+  const overdue = open.filter((t) => t.state !== "SUBMITTED" && isOverdue(t.dueAt, now));
   const points = (ts: typeof d.tasks) => ts.reduce((a, t) => a + Number(t.baselinePoints), 0);
 
   return (

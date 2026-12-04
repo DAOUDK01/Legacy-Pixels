@@ -92,12 +92,12 @@ class DashboardController extends Controller
             return ['open' => 0, 'dueSoon' => 0, 'overdue' => 0, 'revision' => 0, 'items' => []];
         }
         $now = now();
-        $mine = Task::query()->where('assignee_id', $me)->whereIn('state', [...self::OPEN, 'SUBMITTED'])->orderBy('due_at')->orderBy('id')->get();
+        $mine = Task::query()->where('assignee_id', $me)->whereIn('state', [...self::OPEN, 'SUBMITTED'])->orderByDue()->orderBy('id')->get();
 
         return [
             'open' => $mine->count(),
-            'dueSoon' => $mine->filter(fn (Task $t) => $t->due_at >= $now && $t->due_at < $now->copy()->addDays(3))->count(),
-            'overdue' => $mine->filter(fn (Task $t) => $t->due_at < $now && $t->state !== 'SUBMITTED')->count(),
+            'dueSoon' => $mine->filter(fn (Task $t) => $t->due_at !== null && $t->due_at >= $now && $t->due_at < $now->copy()->addDays(3))->count(),
+            'overdue' => $mine->filter(fn (Task $t) => $t->isOverdueAt($now) && $t->state !== 'SUBMITTED')->count(),
             'revision' => $mine->where('state', 'REVISION_REQUESTED')->count(),
             'items' => Api::list($mine->take(6)),
         ];
@@ -108,7 +108,7 @@ class DashboardController extends Controller
         if ($me === null) {
             return ['count' => 0, 'items' => []];
         }
-        $tasks = Task::query()->where('state', 'SUBMITTED')->where('reviewer_id', $me)->orderBy('due_at')->get();
+        $tasks = Task::query()->where('state', 'SUBMITTED')->where('reviewer_id', $me)->orderByDue()->get();
         $items = [];
         foreach ($tasks as $task) {
             $submission = Submission::query()->where('task_id', $task->id)->where('state', 'SUBMITTED')->orderByDesc('sequence')->first();
@@ -241,7 +241,7 @@ class DashboardController extends Controller
                 'employee' => $employee->toApi(),
                 'open' => $tasks->count(),
                 'points' => (float) $tasks->sum(fn (Task $t) => (float) $t->baseline_points),
-                'overdue' => $tasks->filter(fn (Task $t) => $t->due_at < $now && $t->state !== 'SUBMITTED')->count(),
+                'overdue' => $tasks->filter(fn (Task $t) => $t->isOverdueAt($now) && $t->state !== 'SUBMITTED')->count(),
                 'blocked' => $tasks->where('state', 'BLOCKED')->count(),
             ];
         }

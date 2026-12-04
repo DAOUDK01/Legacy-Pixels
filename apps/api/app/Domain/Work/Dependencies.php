@@ -24,7 +24,7 @@ final class Dependencies
             return new Collection;
         }
 
-        return Task::query()->whereIn('id', $ids)->whereNotIn('state', self::RELEASED)->orderBy('due_at')->orderBy('id')->get();
+        return Task::query()->whereIn('id', $ids)->whereNotIn('state', self::RELEASED)->orderByDue()->orderBy('id')->get();
     }
 
     public static function hasOverride(Task $task): bool

@@ -69,7 +69,7 @@ final class Presenter
     /** Project workspace: overview, tasks, activity, deliverables and what the caller may do. */
     public static function projectDetail(Project $project): array
     {
-        $tasks = Authz::scopeToVisibleTasks(Task::query()->where('project_id', $project->id))->orderBy('due_at')->orderBy('id')->get();
+        $tasks = Authz::scopeToVisibleTasks(Task::query()->where('project_id', $project->id))->orderByDue()->orderBy('id')->get();
         $rows = self::taskRows($tasks);
         $rowById = [];
         foreach ($rows as $row) {

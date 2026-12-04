@@ -427,8 +427,9 @@ function EditTaskDialog({ d, onClose }: { d: TaskDetail; onClose: () => void }) 
   const qc = useQueryClient();
   const toast = useToast();
   const tz = me.data?.organization.timezone ?? "Asia/Karachi";
-  const localDue = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(task.dueAt));
-  const localTime = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(task.dueAt));
+  // The due date is optional: an undated task edits with empty date fields.
+  const localDue = task.dueAt ? new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(task.dueAt)) : "";
+  const localTime = task.dueAt ? new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(task.dueAt)) : "18:00";
   const [f, setF] = useState({
     title: task.title, brief: task.brief, priority: task.priority, assigneeId: task.assigneeId ?? "", reviewerId: task.reviewerId ?? "",
     baselinePoints: Number(task.baselinePoints).toString(), dueDate: localDue, dueTime: localTime, reason: "", baselineDueChange: false,
@@ -449,7 +450,7 @@ function EditTaskDialog({ d, onClose }: { d: TaskDetail; onClose: () => void }) 
     if (f.assigneeId !== (task.assigneeId ?? "")) body.assigneeId = f.assigneeId || null;
     if (f.reviewerId !== (task.reviewerId ?? "")) body.reviewerId = f.reviewerId || null;
     if (Number(f.baselinePoints).toFixed(2) !== task.baselinePoints) body.baselinePoints = f.baselinePoints;
-    const due = zonedToUtc(f.dueDate, f.dueTime, tz);
+    const due = f.dueDate ? zonedToUtc(f.dueDate, f.dueTime || "18:00", tz) : null;
     if (due !== task.dueAt) {
       body.dueAt = due;
       body.baselineDueChange = f.baselineDueChange;

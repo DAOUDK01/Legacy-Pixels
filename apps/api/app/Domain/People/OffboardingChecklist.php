@@ -23,7 +23,7 @@ final class OffboardingChecklist
 
     public static function for(Employee $employee): array
     {
-        $tasks = Task::query()->where('assignee_id', $employee->id)->whereIn('state', self::OPEN_TASK_STATES)->orderBy('due_at')->pluck('title');
+        $tasks = Task::query()->where('assignee_id', $employee->id)->whereIn('state', self::OPEN_TASK_STATES)->orderByDue()->pluck('title');
         $reviews = Task::query()->where('reviewer_id', $employee->id)->where('state', 'SUBMITTED')->count();
         $corrections = AttendanceCorrection::query()->where('employee_id', $employee->id)->whereIn('status', ['PROPOSED', 'MANAGER_VALIDATED'])->count();
         $leaves = LeaveRequest::query()->where('employee_id', $employee->id)->whereIn('status', ['PENDING', 'DRAFT'])->count();

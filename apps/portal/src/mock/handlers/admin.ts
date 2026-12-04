@@ -3,7 +3,7 @@
  */
 import type * as T from "@/lib/types";
 import { ALL_PERMISSIONS, can, PRIVILEGED_ROLES, scopeOf } from "@/lib/rbac";
-import { addDays, businessDate, weekday, zonedToUtc } from "@/lib/time";
+import { addDays, businessDate, isOverdue, weekday, zonedToUtc } from "@/lib/time";
 import { toCsv } from "@/lib/csv";
 import { buildPdf, bytesToBase64 } from "@/lib/pdf";
 import type {
@@ -191,8 +191,8 @@ function buildReport(req: MockReq, key: string): ReportResult {
         return {
           task: t.title, project: projectName(t.projectId), assignee: name(t.assigneeId), state: t.state,
           daysInState: last ? Math.max(0, Math.floor((now - new Date(last.occurredAt).getTime()) / 86400_000)) : null,
-          due: businessDate(t.dueAt, tz), baselineDue: businessDate(t.baselineDueAt, tz),
-          overdue: new Date(t.dueAt).getTime() < now && !["SUBMITTED", "APPROVED"].includes(t.state) ? "Yes" : "No",
+          due: t.dueAt ? businessDate(t.dueAt, tz) : null, baselineDue: t.baselineDueAt ? businessDate(t.baselineDueAt, tz) : null,
+          overdue: isOverdue(t.dueAt, now) && !["SUBMITTED", "APPROVED"].includes(t.state) ? "Yes" : "No",
         };
       });
       break;
@@ -255,7 +255,7 @@ function buildReport(req: MockReq, key: string): ReportResult {
         return {
           employee: e.displayName, team: db.teams.find((t) => t.id === e.teamId)?.name ?? "—", open: ts.length,
           points: ts.reduce((a, t) => a + Number(t.baselinePoints), 0), estimateHours: Math.round(ts.reduce((a, t) => a + (t.estimateMinutes ?? 0), 0) / 6) / 10,
-          overdue: ts.filter((t) => new Date(t.dueAt).getTime() < now && t.state !== "SUBMITTED").length, blocked: ts.filter((t) => t.state === "BLOCKED").length,
+          overdue: ts.filter((t) => isOverdue(t.dueAt, now) && t.state !== "SUBMITTED").length, blocked: ts.filter((t) => t.state === "BLOCKED").length,
         };
       });
       break;

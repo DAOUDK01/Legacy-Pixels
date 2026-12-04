@@ -5,6 +5,7 @@ namespace App\Domain\Work;
 use App\Models\MediaAsset;
 use App\Models\Organization;
 use App\Models\Project;
+use App\Models\ProjectMember;
 use App\Models\Submission;
 use App\Models\SubmissionFile;
 use App\Models\Task;
@@ -16,6 +17,7 @@ use App\Support\Authz;
 use App\Support\Ctx;
 use App\Support\Notifier;
 use App\Support\Rubric;
+use App\Support\Tz;
 use App\Support\Versioning;
 use Illuminate\Support\Carbon;
 
@@ -26,6 +28,10 @@ use Illuminate\Support\Carbon;
  */
 final class TaskService
 {
+    public const GENERAL_CODE = 'GENERAL';
+
+    public const UNTITLED = 'Untitled task';
+
     /* ------------------------------------------------------------------ create */
 
     /**
@@ -37,34 +43,46 @@ final class TaskService
         Authz::require('task.manage');
 
         $projectId = $data['projectId'] ?? null;
-        $project = WorkAccess::isUuid($projectId) ? Project::query()->lockForUpdate()->find($projectId) : null;
-        if ($project === null || ! Authz::canSeeProject($project->id)) {
-            Api::validation(['projectId' => 'Choose a project you manage.']);
-        }
-        if (! WorkAccess::canManageProject($project)) {
-            Api::forbidden('You can only create tasks in projects you manage.');
+        if ($projectId === null || $projectId === '') {
+            // No project chosen: the task goes to the organization's "General tasks" project.
+            $project = self::generalProject();
+        } else {
+            $project = WorkAccess::isUuid($projectId) ? Project::query()->lockForUpdate()->find($projectId) : null;
+            if ($project === null || ! Authz::canSeeProject($project->id)) {
+                Api::validation(['projectId' => 'Choose a project you manage.']);
+            }
+            if (! WorkAccess::canManageProject($project)) {
+                Api::forbidden('You can only create tasks in projects you manage.');
+            }
         }
         WorkAccess::ensureProjectWritable($project);
 
+        // Every field is optional: an empty form saves an untitled draft with no due date and 0 points.
         $errors = [];
         $title = trim((string) ($data['title'] ?? ''));
         if ($title === '') {
-            $errors['title'] = 'A title is required.';
+            $title = self::UNTITLED;
         }
-        $dueAt = self::instant($data['dueAt'] ?? null);
-        if ($dueAt === null) {
-            $errors['dueAt'] = 'A due date and time is required.';
+        $dueAt = null;
+        if (! self::blank($data['dueAt'] ?? null)) {
+            $dueAt = self::instant($data['dueAt']);
+            if ($dueAt === null) {
+                $errors['dueAt'] = 'Enter a valid due date and time.';
+            }
         }
-        $points = self::points($data['baselinePoints'] ?? null);
-        if ($points === null) {
-            $errors['baselinePoints'] = 'Planned output points must be a number with up to 2 decimals.';
+        $points = '0.00';
+        if (! self::blank($data['baselinePoints'] ?? null)) {
+            $points = self::points($data['baselinePoints']);
+            if ($points === null) {
+                $errors['baselinePoints'] = 'Planned output points must be a number with up to 2 decimals.';
+            }
         }
-        $priority = $data['priority'] ?? 'MEDIUM';
+        $priority = self::blank($data['priority'] ?? null) ? 'MEDIUM' : $data['priority'];
         if (! in_array($priority, WorkAccess::PRIORITIES, true)) {
             $errors['priority'] = 'Choose a priority.';
         }
-        $assigneeId = $data['assigneeId'] ?? null;
-        $reviewerId = $data['reviewerId'] ?? null;
+        $assigneeId = self::blank($data['assigneeId'] ?? null) ? null : $data['assigneeId'];
+        $reviewerId = self::blank($data['reviewerId'] ?? null) ? null : $data['reviewerId'];
         if ($assigneeId !== null && WorkAccess::activeEmployee($assigneeId) === null) {
             $errors['assigneeId'] = 'Assignment to an inactive employee is rejected.';
         }
@@ -85,10 +103,13 @@ final class TaskService
         $brief = trim((string) ($data['brief'] ?? ''));
         $assignNow = ! empty($data['assignNow']);
         if ($assignNow) {
-            $errors = array_merge($errors, self::assignmentErrors($project->id, $brief, $assigneeId, $reviewerId, $estimate, $noEstimateReason, $checklist));
+            $errors = array_merge($errors, self::assignmentErrors($assigneeId, $reviewerId));
         }
         if ($errors) {
             Api::validation($errors);
+        }
+        if ($assignNow) {
+            $reviewerId ??= self::defaultReviewer($project, $assigneeId);
         }
 
         $task = Task::query()->create([
@@ -168,9 +189,7 @@ final class TaskService
         $draft = $task->state === 'DRAFT';
         $errors = [];
 
-        if ($has('title') && trim((string) $data['title']) === '') {
-            $errors['title'] = 'A title is required.';
-        }
+
         $newAssignee = $has('assigneeId') ? ($data['assigneeId'] ?: null) : $task->assignee_id;
         $newReviewer = $has('reviewerId') ? ($data['reviewerId'] ?: null) : $task->reviewer_id;
         $assigneeChange = $newAssignee !== $task->assignee_id;
@@ -183,7 +202,7 @@ final class TaskService
         }
         $newPoints = $task->baseline_points;
         if ($has('baselinePoints')) {
-            $parsed = self::points($data['baselinePoints']);
+            $parsed = self::blank($data['baselinePoints']) ? '0.00' : self::points($data['baselinePoints']);
             if ($parsed === null) {
                 $errors['baselinePoints'] = 'Enter a number with up to 2 decimals.';
             } else {
@@ -193,14 +212,18 @@ final class TaskService
         $pointsChange = $newPoints !== $task->baseline_points;
         $newDue = $task->due_at;
         if ($has('dueAt')) {
-            $parsed = self::instant($data['dueAt']);
-            if ($parsed === null) {
-                $errors['dueAt'] = 'A due date and time is required.';
+            if (self::blank($data['dueAt'])) {
+                $newDue = null; // the due date is optional and may be cleared
             } else {
-                $newDue = $parsed;
+                $parsed = self::instant($data['dueAt']);
+                if ($parsed === null) {
+                    $errors['dueAt'] = 'Enter a valid due date and time.';
+                } else {
+                    $newDue = $parsed;
+                }
             }
         }
-        $dueChange = ! $newDue->equalTo($task->due_at);
+        $dueChange = ($newDue === null) !== ($task->due_at === null) || ($newDue !== null && ! $newDue->equalTo($task->due_at));
         if ($has('priority') && ! in_array($data['priority'], WorkAccess::PRIORITIES, true)) {
             $errors['priority'] = 'Choose a priority.';
         }
@@ -235,7 +258,8 @@ final class TaskService
         $previousDue = $task->due_at?->copy();
 
         if ($has('title')) {
-            $task->title = trim((string) $data['title']);
+            $title = trim((string) ($data['title'] ?? ''));
+            $task->title = $title !== '' ? $title : self::UNTITLED;
         }
         if ($has('brief')) {
             $task->brief = trim((string) ($data['brief'] ?? ''));
@@ -387,38 +411,81 @@ final class TaskService
     /* ------------------------------------------------------------------ shared rules */
 
     /**
-     * Required before assignment: project, brief, active assignee, active reviewer, an estimate or a
-     * no-estimate reason, and acceptance criteria.
+     * Assignment needs an accountable assignee who is an active employee; a reviewer, when set, must
+     * be active too. Brief, acceptance criteria and estimate are optional.
      *
      * @return array<string,string> field errors
      */
-    public static function assignmentErrors(?string $projectId, ?string $brief, ?string $assigneeId, ?string $reviewerId, ?int $estimate, ?string $noEstimateReason, array $checklist): array
+    public static function assignmentErrors(?string $assigneeId, ?string $reviewerId): array
     {
         $errors = [];
-        if (! $projectId) {
-            $errors['projectId'] = 'Choose a project.';
-        }
-        if (trim((string) $brief) === '') {
-            $errors['brief'] = 'A brief is required before assignment.';
-        }
         if (! $assigneeId) {
             $errors['assigneeId'] = 'Choose an accountable assignee.';
         } elseif (WorkAccess::activeEmployee($assigneeId) === null) {
             $errors['assigneeId'] = 'The assignee is not an active employee.';
         }
-        if (! $reviewerId) {
-            $errors['reviewerId'] = 'Choose a reviewer.';
-        } elseif (WorkAccess::activeEmployee($reviewerId) === null) {
+        if ($reviewerId && WorkAccess::activeEmployee($reviewerId) === null) {
             $errors['reviewerId'] = 'The reviewer is not an active employee.';
-        }
-        if (! ($estimate !== null && $estimate > 0) && trim((string) $noEstimateReason) === '') {
-            $errors['estimateMinutes'] = 'Give an estimate or an approved no-estimate reason.';
-        }
-        if ($checklist === []) {
-            $errors['acceptanceChecklist'] = 'Add at least one acceptance criterion.';
         }
 
         return $errors;
+    }
+
+    /**
+     * Reviewer for a task assigned without one: the project's manager, unless the manager is the
+     * assignee (nobody reviews their own work) or is no longer active.
+     */
+    public static function defaultReviewer(?Project $project, ?string $assigneeId): ?string
+    {
+        $managerId = $project?->manager_id;
+        if ($managerId === null || $managerId === $assigneeId || WorkAccess::activeEmployee($managerId) === null) {
+            return null;
+        }
+
+        return $managerId;
+    }
+
+    /**
+     * The organization's "General tasks" project (code GENERAL), created on first use with the
+     * caller as manager and member. Callers who cannot manage it get the usual project error.
+     */
+    private static function generalProject(): Project
+    {
+        $project = Project::query()->where('code', self::GENERAL_CODE)->lockForUpdate()->first();
+        $me = Ctx::employeeId();
+        if ($project === null) {
+            if ($me === null || WorkAccess::activeEmployee($me) === null) {
+                Api::validation(['projectId' => 'Choose a project you manage.']);
+            }
+            // Serialize first use so two concurrent requests cannot both create the project.
+            Organization::query()->lockForUpdate()->find(Ctx::orgId());
+            $project = Project::query()->where('code', self::GENERAL_CODE)->lockForUpdate()->first();
+        }
+        if ($project === null) {
+            $project = Project::query()->create([
+                'code' => self::GENERAL_CODE,
+                'name' => 'General tasks',
+                'brief' => 'Tasks created without a project.',
+                'manager_id' => $me,
+                'state' => 'ACTIVE',
+                'planned_start' => Tz::today(),
+                'planned_end' => null,
+                'version' => 1,
+                'created_by' => $me,
+            ]);
+            ProjectMember::query()->create(['project_id' => $project->id, 'employee_id' => $me, 'project_role' => 'MEMBER', 'effective_from' => Tz::today()]);
+            History::projectCreated($project);
+            Audit::log('project.create', 'Project', $project->id, ['after' => ['code' => self::GENERAL_CODE, 'name' => $project->name]]);
+            // The caller's visible-project set was computed before this project existed.
+            unset(Ctx::get()->memo['projects']);
+
+            return $project;
+        }
+        if (Authz::scopeOf('task.manage') !== 'organization' && ! WorkAccess::canManageProject($project)) {
+            Api::validation(['projectId' => 'Choose a project you manage.']);
+        }
+
+        return $project;
     }
 
     /**
@@ -500,6 +567,11 @@ final class TaskService
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    private static function blank(mixed $value): bool
+    {
+        return $value === null || (is_string($value) && trim($value) === '');
     }
 
     private static function text(mixed $value): ?string

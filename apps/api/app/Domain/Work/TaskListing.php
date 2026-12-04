@@ -69,11 +69,16 @@ final class TaskListing
 
         if ($cursor = $request->query('cursor')) {
             $decoded = json_decode(base64_decode((string) $cursor, true) ?: '', true);
-            if (! is_array($decoded) || count($decoded) !== 3 || ! is_string($decoded[1]) || ! is_string($decoded[2]) || ($byPriority && ! is_int($decoded[0]))) {
+            if (! is_array($decoded) || count($decoded) !== 3 || ! (is_string($decoded[1]) || $decoded[1] === null) || ! is_string($decoded[2]) || ($byPriority && ! is_int($decoded[0]))) {
                 Api::fail(400, 'VALIDATION_ERROR', 'Invalid cursor.');
             }
             [$rank, $due, $id] = $decoded;
-            $afterDue = static fn ($q) => $q->where('due_at', '>', $due)->orWhere(fn ($q2) => $q2->where('due_at', $due)->where('id', '>', $id));
+            // Undated tasks sort after every dated one (ordered by id among themselves).
+            $afterDue = $due === null
+                ? static fn ($q) => $q->whereNull('due_at')->where('id', '>', $id)
+                : static fn ($q) => $q->whereNull('due_at')
+                    ->orWhere('due_at', '>', $due)
+                    ->orWhere(fn ($q2) => $q2->where('due_at', $due)->where('id', '>', $id));
             if ($byPriority) {
                 $query->where(fn ($q) => $q->whereRaw(self::PRIORITY_RANK.' > ?', [$rank])
                     ->orWhere(fn ($q2) => $q2->whereRaw(self::PRIORITY_RANK.' = ?', [$rank])->where($afterDue)));
@@ -84,7 +89,7 @@ final class TaskListing
         if ($byPriority) {
             $query->orderByRaw(self::PRIORITY_RANK);
         }
-        $tasks = $query->orderBy('due_at')->orderBy('id')->limit($limit + 1)->get();
+        $tasks = $query->orderByDue()->orderBy('id')->limit($limit + 1)->get();
 
         $next = null;
         if ($tasks->count() > $limit) {

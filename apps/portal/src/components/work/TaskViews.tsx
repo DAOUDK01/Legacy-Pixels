@@ -13,6 +13,7 @@ const OPEN: TaskState[] = ["DRAFT", "ASSIGNED", "IN_PROGRESS", "BLOCKED", "REVIS
 export function DueText({ task }: { task: Pick<TaskRow, "dueAt" | "baselineDueAt" | "state"> }) {
   const overdue = OPEN.includes(task.state) && isOverdue(task.dueAt);
   const moved = task.baselineDueAt !== task.dueAt;
+  if (!task.dueAt) return <span className="whitespace-nowrap text-slate-500">No due date</span>;
   return (
     <span className={cn("whitespace-nowrap", overdue && "font-medium text-red-600")}>
       {fmtDateTime(task.dueAt)}
@@ -101,7 +102,7 @@ export function TaskBoard({ tasks, showProject = true }: { tasks: TaskRow[]; sho
                     <div className="mt-2 flex items-center justify-between gap-2 text-xs text-slate-500">
                       <Person id={t.assigneeId} size={20} />
                     </div>
-                    <p className={cn("mt-1 text-[11px]", OPEN.includes(t.state) && isOverdue(t.dueAt) ? "font-medium text-red-600" : "text-slate-500")}>Due {fmtDateTime(t.dueAt)}</p>
+                    <p className={cn("mt-1 text-[11px]", OPEN.includes(t.state) && isOverdue(t.dueAt) ? "font-medium text-red-600" : "text-slate-500")}>{t.dueAt ? `Due ${fmtDateTime(t.dueAt)}` : "No due date"}</p>
                   </Link>
                 </li>
               ))}

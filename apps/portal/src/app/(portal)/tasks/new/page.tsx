@@ -35,7 +35,6 @@ interface Form {
   dueDate: string;
   dueTime: string;
   dependencyIds: string[];
-  assignNow: boolean;
 }
 
 function NewTask() {
@@ -47,7 +46,7 @@ function NewTask() {
   const lookups = useLookups();
   const [form, setForm] = useState<Form>({
     projectId: params.get("projectId") ?? "", title: "", brief: "", checklist: [""], assigneeId: "", reviewerId: "", priority: "MEDIUM",
-    baselinePoints: "", estimateHours: "", noEstimateReason: "", dueDate: "", dueTime: "18:00", dependencyIds: [], assignNow: true,
+    baselinePoints: "", estimateHours: "", noEstimateReason: "", dueDate: "", dueTime: "18:00", dependencyIds: [],
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -62,21 +61,15 @@ function NewTask() {
     return <Card><EmptyState title="You can't create tasks" description="Only managers with project scope can create and assign tasks." /></Card>;
   }
 
+  // Every field is optional: only the format of what was filled in is checked.
   const validate = (): Record<string, string> => {
     const e: Record<string, string> = {};
-    if (!form.projectId) e.projectId = "Choose a project.";
-    if (!form.title.trim()) e.title = "A title is required.";
-    if (!/^\d+(\.\d{1,2})?$/.test(form.baselinePoints)) e.baselinePoints = "Enter planned output points (up to 2 decimals).";
-    if (!form.dueDate) e.dueAt = "Choose a due date.";
-    if (form.assignNow) {
-      if (!form.brief.trim()) e.brief = "A brief is required before assignment.";
-      if (!form.assigneeId) e.assigneeId = "Choose an accountable assignee.";
-      if (!form.reviewerId) e.reviewerId = "Choose a reviewer.";
-      if (!(Number(form.estimateHours) > 0) && !form.noEstimateReason.trim()) e.estimateMinutes = "Give an estimate or a no-estimate reason.";
-      if (!form.checklist.some((c) => c.trim())) e.acceptanceChecklist = "Add at least one acceptance criterion.";
-    }
+    if (form.baselinePoints.trim() && !/^\d+(\.\d{1,2})?$/.test(form.baselinePoints.trim())) e.baselinePoints = "Enter a number with up to 2 decimals.";
+    if (form.estimateHours.trim() && !(Number(form.estimateHours) > 0)) e.estimateMinutes = "Enter an estimate greater than 0.";
     return e;
   };
+  // A task with an assignee is assigned straight away; without one it is saved as a draft.
+  const assignNow = !!form.assigneeId;
 
   const submit = async (ev: React.FormEvent) => {
     ev.preventDefault();
@@ -90,21 +83,21 @@ function NewTask() {
     setSaving(true);
     try {
       const res = await api.post<{ id: string }>("/tasks", {
-        projectId: form.projectId,
-        title: form.title,
-        brief: form.brief,
+        projectId: form.projectId || undefined,
+        title: form.title.trim() || undefined,
+        brief: form.brief.trim() || undefined,
         acceptanceChecklist: form.checklist.filter((c) => c.trim()),
         assigneeId: form.assigneeId || undefined,
         reviewerId: form.reviewerId || undefined,
         priority: form.priority,
-        baselinePoints: form.baselinePoints,
+        baselinePoints: form.baselinePoints.trim() || undefined,
         estimateMinutes: form.estimateHours ? Math.round(Number(form.estimateHours) * 60) : undefined,
         noEstimateReason: form.noEstimateReason || undefined,
-        dueAt: zonedToUtc(form.dueDate, form.dueTime || "18:00", tz),
+        dueAt: form.dueDate ? zonedToUtc(form.dueDate, form.dueTime || "18:00", tz) : undefined,
         dependencyIds: form.dependencyIds,
-        assignNow: form.assignNow,
+        ...(assignNow ? { assignNow: true } : {}),
       });
-      toast({ tone: "success", title: form.assignNow ? "Task created and assigned" : "Draft task created" });
+      toast({ tone: "success", title: assignNow ? "Task created and assigned" : "Draft task created" });
       qc.invalidateQueries();
       router.push(`/tasks/${res.id}`);
     } catch (err) {
@@ -122,20 +115,20 @@ function NewTask() {
           <Card>
             <CardHeader title="Work definition" />
             <CardBody className="space-y-4">
-              <Field label="Project" htmlFor="nt-project" required error={errors.projectId}>
+              <Field label="Project" htmlFor="nt-project" error={errors.projectId}>
                 <Select id="nt-project" value={form.projectId} invalid={!!errors.projectId} onChange={(e) => setForm({ ...form, projectId: e.target.value, dependencyIds: [] })}>
-                  <option value="">Choose…</option>
-                  {projects.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name} ({humanize(p.state)})</option>)}
+                  <option value="">General tasks (no project)</option>
+                  {projects.filter((p) => p.code !== "GENERAL").map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name} ({humanize(p.state)})</option>)}
                 </Select>
               </Field>
-              <Field label="Title" htmlFor="nt-title" required error={errors.title}>
-                <Input id="nt-title" value={form.title} invalid={!!errors.title} onChange={(e) => set("title", e.target.value)} />
+              <Field label="Title" htmlFor="nt-title" error={errors.title}>
+                <Input id="nt-title" value={form.title} placeholder="Untitled task" invalid={!!errors.title} onChange={(e) => set("title", e.target.value)} />
               </Field>
-              <Field label="Brief" htmlFor="nt-brief" required={form.assignNow} error={errors.brief}>
+              <Field label="Brief" htmlFor="nt-brief" error={errors.brief}>
                 <Textarea id="nt-brief" rows={4} value={form.brief} invalid={!!errors.brief} onChange={(e) => set("brief", e.target.value)} />
               </Field>
               <fieldset className="space-y-2">
-                <legend className="text-sm font-medium">Acceptance checklist{form.assignNow && <span className="text-red-600"> *</span>}</legend>
+                <legend className="text-sm font-medium">Acceptance checklist</legend>
                 {form.checklist.map((c, i) => (
                   <div key={i} className="flex gap-2">
                     <Input aria-label={`Acceptance criterion ${i + 1}`} value={c} placeholder="e.g. Source file with outlined type" onChange={(e) => set("checklist", form.checklist.map((x, j) => (j === i ? e.target.value : x)))} />
@@ -151,7 +144,7 @@ function NewTask() {
             <CardHeader title="Dependencies" description="Predecessors must be complete before work starts, unless a manager records an override. Cycles are rejected." />
             <CardBody>
               {!form.projectId ? (
-                <p className="text-sm text-slate-500">Choose a project first.</p>
+                <p className="text-sm text-slate-500">Choose a project to link predecessor tasks.</p>
               ) : projectTasks.data?.items.length ? (
                 <div className="grid gap-2 sm:grid-cols-2">
                   {projectTasks.data.items.filter((t) => t.state !== "CANCELLED").map((t) => (
@@ -168,15 +161,15 @@ function NewTask() {
           <Card>
             <CardHeader title="Assignment & baseline" description="Planned output points are fixed before work begins." />
             <CardBody className="space-y-4">
-              <Field label="Assignee" htmlFor="nt-assignee" required={form.assignNow} error={errors.assigneeId}>
+              <Field label="Assignee" htmlFor="nt-assignee" error={errors.assigneeId} hint="Choosing an assignee assigns the task and notifies them; leave empty to save a draft.">
                 <Select id="nt-assignee" value={form.assigneeId} invalid={!!errors.assigneeId} onChange={(e) => set("assigneeId", e.target.value)}>
                   <option value="">Unassigned</option>
                   {activeEmployees.map((e) => <option key={e.id} value={e.id}>{e.displayName} — {e.title}</option>)}
                 </Select>
               </Field>
-              <Field label="Reviewer" htmlFor="nt-reviewer" required={form.assignNow} error={errors.reviewerId}>
+              <Field label="Reviewer" htmlFor="nt-reviewer" error={errors.reviewerId} hint="Defaults to the project manager when the task is assigned.">
                 <Select id="nt-reviewer" value={form.reviewerId} invalid={!!errors.reviewerId} onChange={(e) => set("reviewerId", e.target.value)}>
-                  <option value="">Choose…</option>
+                  <option value="">Project manager (default)</option>
                   {activeEmployees.map((e) => <option key={e.id} value={e.id}>{e.displayName} — {e.title}</option>)}
                 </Select>
               </Field>
@@ -189,31 +182,30 @@ function NewTask() {
                     {PRIORITIES.map((p) => <option key={p} value={p}>{humanize(p)}</option>)}
                   </Select>
                 </Field>
-                <Field label="Output points" htmlFor="nt-pts" required error={errors.baselinePoints}>
-                  <Input id="nt-pts" inputMode="decimal" value={form.baselinePoints} invalid={!!errors.baselinePoints} onChange={(e) => set("baselinePoints", e.target.value)} />
+                <Field label="Output points" htmlFor="nt-pts" error={errors.baselinePoints}>
+                  <Input id="nt-pts" inputMode="decimal" placeholder="0" value={form.baselinePoints} invalid={!!errors.baselinePoints} onChange={(e) => set("baselinePoints", e.target.value)} />
                 </Field>
               </div>
-              <Field label="Estimate (hours)" htmlFor="nt-est" error={errors.estimateMinutes} hint="Or give an approved no-estimate reason below.">
+              <Field label="Estimate (hours)" htmlFor="nt-est" error={errors.estimateMinutes} hint="Optional. Or give a no-estimate reason below.">
                 <Input id="nt-est" type="number" min={0} step={0.25} value={form.estimateHours} invalid={!!errors.estimateMinutes} onChange={(e) => set("estimateHours", e.target.value)} />
               </Field>
               <Field label="No-estimate reason" htmlFor="nt-noest">
                 <Input id="nt-noest" value={form.noEstimateReason} onChange={(e) => set("noEstimateReason", e.target.value)} />
               </Field>
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Due date" htmlFor="nt-due" required error={errors.dueAt}>
+                <Field label="Due date" htmlFor="nt-due" error={errors.dueAt} hint="Optional.">
                   <Input id="nt-due" type="date" value={form.dueDate} invalid={!!errors.dueAt} onChange={(e) => set("dueDate", e.target.value)} />
                 </Field>
                 <Field label={`Time (${tz})`} htmlFor="nt-time">
                   <Input id="nt-time" type="time" value={form.dueTime} onChange={(e) => set("dueTime", e.target.value)} />
                 </Field>
               </div>
-              <Checkbox label="Assign now" description="Validates required fields and notifies the assignee. Untick to save as a draft." checked={form.assignNow} onChange={(v) => set("assignNow", v)} />
             </CardBody>
           </Card>
           {formError && <InlineError message={formError} />}
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => router.back()}>Cancel</Button>
-            <Button type="submit" loading={saving}>{form.assignNow ? "Create & assign" : "Save draft"}</Button>
+            <Button type="submit" loading={saving}>Create task</Button>
           </div>
         </div>
       </form>

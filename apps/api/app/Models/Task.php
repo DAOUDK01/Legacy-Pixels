@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToOrganization;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /** Task with one accountable assignee. State changes go through validated transitions only. */
@@ -33,6 +34,18 @@ class Task extends BaseModel
     public const OPEN_STATES = ['ASSIGNED', 'IN_PROGRESS', 'REVISION_REQUESTED', 'BLOCKED'];
 
     public const TERMINAL_STATES = ['COMPLETED', 'CANCELLED'];
+
+    /** Order by due date with undated tasks last (NULLs sort first in ascending order otherwise). */
+    public function scopeOrderByDue(Builder $query): Builder
+    {
+        return $query->orderByRaw('CASE WHEN due_at IS NULL THEN 1 ELSE 0 END')->orderBy('due_at');
+    }
+
+    /** A task is overdue only when it has a due date in the past; an undated task never is. */
+    public function isOverdueAt(\DateTimeInterface $now): bool
+    {
+        return $this->due_at !== null && $this->due_at->lt($now);
+    }
 
     /** @return list<string> predecessor task ids */
     public function dependencyIds(): array

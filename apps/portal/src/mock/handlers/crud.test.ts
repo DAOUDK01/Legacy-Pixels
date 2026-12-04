@@ -132,3 +132,19 @@ describe("logins created by an administrator (mock API)", () => {
     expect(status(() => call(db, "usr-sana", "POST", "/users/usr-sana/password", {}))).toBe(422);
   });
 });
+
+describe("optional task fields (mock API)", () => {
+  it("creates an empty task in the General tasks project, and defaults the reviewer on assignment", () => {
+    const db = buildSeed();
+    const created = call(db, "usr-hamza", "POST", "/tasks", {});
+    const task = db.tasks.find((t) => t.id === created.id)!;
+    const general = db.projects.find((p) => p.code === "GENERAL")!;
+    expect(task).toMatchObject({ projectId: general.id, title: "Untitled task", baselinePoints: "0.00", dueAt: null, state: "DRAFT" });
+    call(db, "usr-hamza", "POST", "/tasks", {});
+    expect(db.projects.filter((p) => p.code === "GENERAL")).toHaveLength(1);
+
+    const assigned = call(db, "usr-hamza", "POST", "/tasks", { assigneeId: "emp-ali", assignNow: true });
+    expect(db.tasks.find((t) => t.id === assigned.id)).toMatchObject({ state: "ASSIGNED", reviewerId: general.managerId });
+    expect(status(() => call(db, "usr-hamza", "POST", "/tasks", { baselinePoints: "1.234" }))).toBe(400);
+  });
+});

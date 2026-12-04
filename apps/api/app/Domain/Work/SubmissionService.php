@@ -128,6 +128,10 @@ final class SubmissionService
             Api::forbidden('Only the current assignee can submit work for this task.');
         }
         WorkAccess::ensureProjectWritable(WorkAccess::projectOf($task));
+        if ($task->reviewer_id === null) {
+            // Submitted work must have someone who can review it; never leave it unreviewable.
+            Api::fail(409, 'INVALID_TRANSITION', 'This task has no reviewer yet. Ask the project manager to set one.', ['latest' => $task->toApi()]);
+        }
 
         $summary = trim((string) ($summaryInput ?? $submission->summary ?? ''));
         $errors = [];
