@@ -37,8 +37,7 @@ export function ProjectFormDialog({ project, onClose, onSaved }: { project?: Pro
     if (!f.name.trim()) e.name = "A title is required.";
     if (!f.managerId) e.managerId = "Choose a manager.";
     if (!f.plannedStart) e.plannedStart = "Required.";
-    if (!f.plannedEnd) e.plannedEnd = "Required.";
-    else if (f.plannedStart && f.plannedEnd < f.plannedStart) e.plannedEnd = "End must be on or after start.";
+    if (f.plannedEnd && f.plannedStart && f.plannedEnd < f.plannedStart) e.plannedEnd = "End must be on or after start.";
     if (!f.memberIds.length) e.memberIds = "Add at least one member.";
     setErrors(e);
     if (Object.keys(e).length) return setFormError("Some fields need attention.");
@@ -46,8 +45,8 @@ export function ProjectFormDialog({ project, onClose, onSaved }: { project?: Pro
     setFormError(null);
     try {
       const saved = project
-        ? await api.patch<Project>(`/projects/${project.id}`, { name: f.name, brief: f.brief, externalReference: f.externalReference, managerId: f.managerId, plannedStart: f.plannedStart, plannedEnd: f.plannedEnd, memberIds: f.memberIds }, { ifMatch: project.version })
-        : await api.post<Project>("/projects", { ...f, code: f.code.trim().toUpperCase() });
+        ? await api.patch<Project>(`/projects/${project.id}`, { name: f.name, brief: f.brief, externalReference: f.externalReference, managerId: f.managerId, plannedStart: f.plannedStart, plannedEnd: f.plannedEnd || null, memberIds: f.memberIds }, { ifMatch: project.version })
+        : await api.post<Project>("/projects", { ...f, plannedEnd: undefined, code: f.code.trim().toUpperCase() });
       toast({ tone: "success", title: project ? "Project updated" : `Project ${saved.code} created` });
       qc.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === "string" && /^\/(projects|lookups|tasks|dashboard)/.test(q.queryKey[0] as string) });
       onSaved?.(saved);
@@ -87,7 +86,7 @@ export function ProjectFormDialog({ project, onClose, onSaved }: { project?: Pro
             </Select>
           </Field>
           <Field label="Target start" htmlFor="pf-start" required error={errors.plannedStart}><Input id="pf-start" type="date" value={f.plannedStart} onChange={(e) => setF({ ...f, plannedStart: e.target.value })} /></Field>
-          <Field label="Target end" htmlFor="pf-end" required error={errors.plannedEnd}><Input id="pf-end" type="date" value={f.plannedEnd} onChange={(e) => setF({ ...f, plannedEnd: e.target.value })} /></Field>
+          {project && <Field label="Target end" htmlFor="pf-end" error={errors.plannedEnd} hint="Optional."><Input id="pf-end" type="date" value={f.plannedEnd} onChange={(e) => setF({ ...f, plannedEnd: e.target.value })} /></Field>}
           <fieldset className="sm:col-span-2">
             <legend className="mb-2 text-sm font-medium">Members <span className="text-red-600">*</span></legend>
             <div className="grid max-h-48 gap-2 overflow-y-auto rounded-md border border-slate-200 p-3 sm:grid-cols-2 dark:border-slate-700">

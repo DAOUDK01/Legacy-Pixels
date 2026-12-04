@@ -77,9 +77,7 @@ final class ProjectService
         if (! $start) {
             $errors['plannedStart'] = 'Target start date is required.';
         }
-        if (! $end) {
-            $errors['plannedEnd'] = 'Target end date is required.';
-        } elseif ($start && $end < $start) {
+        if ($end && $start && $end < $start) {
             $errors['plannedEnd'] = 'End date must be on or after the start date.';
         }
         $memberIds = array_values(array_unique($data['memberIds'] ?? []));
@@ -136,8 +134,9 @@ final class ProjectService
             $errors['managerId'] = 'Choose an active manager.';
         }
         $start = $has('plannedStart') && $data['plannedStart'] ? $data['plannedStart'] : $project->planned_start->toDateString();
-        $end = $has('plannedEnd') && $data['plannedEnd'] ? $data['plannedEnd'] : $project->planned_end->toDateString();
-        if ($end < $start) {
+        // The target end is optional: omitted keeps the current one, an empty value clears it.
+        $end = $has('plannedEnd') ? ($data['plannedEnd'] ?: null) : $project->planned_end?->toDateString();
+        if ($end !== null && $end < $start) {
             $errors['plannedEnd'] = 'End date must be on or after the start date.';
         }
         $memberIds = null;
@@ -157,7 +156,7 @@ final class ProjectService
             'name' => $project->name,
             'managerId' => $project->manager_id,
             'plannedStart' => $project->planned_start->toDateString(),
-            'plannedEnd' => $project->planned_end->toDateString(),
+            'plannedEnd' => $project->planned_end?->toDateString(),
             'memberIds' => $members,
         ];
         $before = $snapshot($currentMembers);

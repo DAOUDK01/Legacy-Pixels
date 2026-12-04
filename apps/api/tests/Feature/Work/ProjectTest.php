@@ -28,6 +28,20 @@ class ProjectTest extends TestCase
         ], $overrides);
     }
 
+    public function test_target_end_date_is_optional(): void
+    {
+        $body = $this->body(['code' => 'open-27']);
+        unset($body['plannedEnd']);
+        $created = $this->as('ayesha')->postApi('/projects', $body)->assertCreated();
+        $created->assertJsonPath('plannedEnd', null);
+        $id = $created->json('id');
+
+        // It can be set later, must not be before the start, and can be cleared again.
+        $this->assertApiError($this->patchApi("/projects/$id", ['plannedEnd' => '2026-01-01'], $this->ifMatch(1)), 400, 'VALIDATION_ERROR');
+        $this->patchApi("/projects/$id", ['plannedEnd' => '2027-06-30'], $this->ifMatch(1))->assertOk()->assertJsonPath('plannedEnd', '2027-06-30');
+        $this->patchApi("/projects/$id", ['plannedEnd' => null], $this->ifMatch(2))->assertOk()->assertJsonPath('plannedEnd', null);
+    }
+
     public function test_list_is_scoped_filtered_and_sorted_by_code(): void
     {
         $owner = $this->as('ayesha')->getApi('/projects')->assertOk();
