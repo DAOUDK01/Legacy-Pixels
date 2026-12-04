@@ -180,7 +180,9 @@ final class ScoreCalculator
     /**
      * The employee's committed tasks whose agreed baseline due instant falls in [$from, $cutoff),
      * each with its accepted output (active approval credit), approving decision and approved
-     * submission version.
+     * submission version. A task without a due date has no dated commitment: it counts in the period
+     * its output was approved (its active credit falls in [$from, $cutoff)) for output and quality,
+     * and is never on time or late, so it stays out of the deadline component.
      *
      * @return list<array<string,mixed>>
      */
@@ -189,9 +191,19 @@ final class ScoreCalculator
         // Tasks whose commitment a baseline revision gave to this employee (whoever is assigned now).
         $viaRevision = TaskBaselineRevision::query()->where('assignee_after', $employeeId)->pluck('task_id')->unique()->values()->all();
 
+        // Undated tasks whose output was credited to this employee within the period.
+        $undatedCredited = ApprovalCredit::query()->where('credited_employee_id', $employeeId)
+            ->where('credited_at', '>=', $from)->where('credited_at', '<', $cutoff)
+            ->pluck('task_id')->unique()->values()->all();
+
         $tasks = Task::query()
             ->where('state', '!=', 'DRAFT') // a draft is not a commitment yet
-            ->where('baseline_due_at', '>=', $from)->where('baseline_due_at', '<', $cutoff)
+            ->where(function ($q) use ($from, $cutoff, $undatedCredited) {
+                $q->where(fn ($d) => $d->where('baseline_due_at', '>=', $from)->where('baseline_due_at', '<', $cutoff));
+                if ($undatedCredited !== []) {
+                    $q->orWhere(fn ($u) => $u->whereNull('baseline_due_at')->whereIn('id', $undatedCredited));
+                }
+            })
             ->where(function ($q) use ($employeeId, $viaRevision) {
                 $q->where('assignee_id', $employeeId);
                 if ($viaRevision !== []) {
@@ -209,7 +221,7 @@ final class ScoreCalculator
         $committed = [];
         foreach ($tasks as $task) {
             $baseline = $this->baseline($task, $revisions->get($task->id, collect()));
-            if ($baseline['holder'] !== $employeeId || $baseline['points'] <= 0 || $baseline['due'] === null) {
+            if ($baseline['holder'] !== $employeeId || $baseline['points'] <= 0) {
                 continue; // someone else's commitment, or zero points (cannot skew any ratio)
             }
             if ($task->state === 'CANCELLED' && $task->credit_disposition === self::REMOVED_FROM_COMMITMENT) {
@@ -243,6 +255,10 @@ final class ScoreCalculator
             $submission = $credit ? $submissions->get($credit->submission_id) : null;
             $decision = $credit ? $approvalBySubmission->get($credit->submission_id) : null;
             $submittedAt = $submission?->submitted_at ?? $submission?->frozen_at;
+            $undated = $c['due'] === null;
+            if ($undated && ($credit === null || $credit->credited_at < $from || $credit->credited_at >= $cutoff)) {
+                continue; // undated work belongs to the period of its (still active) approval only
+            }
             $rows[] = [
                 'task' => $task,
                 'points' => $c['points'],
@@ -254,12 +270,15 @@ final class ScoreCalculator
                 'decision' => $decision,
                 'submission' => $submission,
                 // Reviewer delay never penalizes: only the approved version's submission time matters.
-                'onTime' => $credit !== null && $submittedAt !== null && $submittedAt->lessThanOrEqualTo($c['due']),
+                'onTime' => ! $undated && $credit !== null && $submittedAt !== null && $submittedAt->lessThanOrEqualTo($c['due']),
+                // No due date: counts for output and quality, never for deadlines.
+                'undated' => $undated,
+                'sortAt' => $undated ? $credit->credited_at : $c['due'],
                 // Acceptance existed and was invalidated (reopen): provisional until re-approved.
                 'reopened' => $credit === null && ! $cancelled && ($credits->get($id, collect())->isNotEmpty() || $approvedTaskIds->has($id)),
             ];
         }
-        usort($rows, static fn (array $a, array $b) => [$a['due']->getTimestamp(), $a['task']->id] <=> [$b['due']->getTimestamp(), $b['task']->id]);
+        usort($rows, static fn (array $a, array $b) => [$a['sortAt']->getTimestamp(), $a['task']->id] <=> [$b['sortAt']->getTimestamp(), $b['task']->id]);
 
         return $rows;
     }
@@ -388,8 +407,8 @@ final class ScoreCalculator
         $sources = [];
         $evidence = [];
         foreach ($work as $w) {
-            if ($w['cancelled']) {
-                continue;
+            if ($w['cancelled'] || $w['undated']) {
+                continue; // cancelled work is no longer due; undated work was never due
             }
             $due += $w['points'];
             if ($w['credit'] === null) {
