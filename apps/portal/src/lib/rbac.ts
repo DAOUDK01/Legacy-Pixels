@@ -24,6 +24,7 @@ const BASE_ROLE_PERMISSIONS: Record<RoleKey, Permission[]> = {
     "role.assign:organization", "team.manage:organization",
     "report.read:organization", "audit.read:organization",
     "admin.settings:organization", "device.read:organization",
+    "analytics.read:organization",
   ],
   ADMIN: [
     "project.read:organization",

@@ -1,9 +1,15 @@
 # cPanel Git deployment (Git Version Control -> "Deploy HEAD Commit").
 # The repository stays private in ~/repositories/legacy-pixels; only the built portal is copied
-# into public_html/portal (https://legacypixels.net/portal). The Laravel API runs from the repository (see api.php).
+# into the web folders. The Laravel API runs from the repository (see api.php). Two copies of the
+# same portal are published, both using the same API and database:
+#   apps/portal/out      -> public_html/portal                       (https://legacypixels.net/portal)
+#   apps/portal/out-root -> public_html/workforce.legacypixels.net   (https://workforce.legacypixels.net)
 ---
 deployment:
   tasks:
     - export DOCROOT=/home/legacypixels/public_html/portal
     - /bin/mkdir -p $DOCROOT
     - /bin/cp -a apps/portal/out/. $DOCROOT/
+    - export WORKFORCE=/home/legacypixels/public_html/workforce.legacypixels.net
+    - /bin/mkdir -p $WORKFORCE
+    - /bin/cp -a apps/portal/out-root/. $WORKFORCE/

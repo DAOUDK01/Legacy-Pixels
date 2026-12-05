@@ -61,6 +61,7 @@ const ACTION_LABELS: Record<string, string> = {
   "media.health.read": "View storage health",
   "audit.read": "View the audit log",
   "report.read": "View reports",
+  "analytics.read": "View analytics",
 };
 
 const AREAS: { area: string; prefixes: string[] }[] = [
@@ -68,7 +69,7 @@ const AREAS: { area: string; prefixes: string[] }[] = [
   { area: "People & access", prefixes: ["employee", "user", "role", "team", "asset"] },
   { area: "Time & attendance", prefixes: ["attendance", "shift", "leave", "overtime"] },
   { area: "Monitoring & devices", prefixes: ["monitoring", "device"] },
-  { area: "Performance", prefixes: ["score"] },
+  { area: "Performance", prefixes: ["score", "analytics"] },
   { area: "Payroll & pay", prefixes: ["payroll", "payslip", "compensation"] },
   { area: "Administration", prefixes: ["policy", "admin", "media", "audit", "report", "dashboard"] },
 ];

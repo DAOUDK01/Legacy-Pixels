@@ -1,0 +1,114 @@
+LEGACY PIXELS WORKFORCE PORTAL - PROJECT REPORT
+================================================
+Last updated: 6 December 2026
+
+
+1. WHAT IT IS
+-------------
+A private web portal for Legacy Pixels (SMC PVT) Ltd. to run its team: assigned work and
+reviews, attendance and leave, authorized activity tracking, productivity scores, payroll,
+assets, policies, and people/role administration. Built from the "Legacy Pixels Workforce
+Technical Specification".
+
+Live address:   https://legacypixels.net/portal/
+Sign-in page:   https://legacypixels.net/portal/login/
+Source code:    https://github.com/DAOUDK01/Legacy-Pixels  (branch "main")
+Deploy bundle:  same repository, branch "cpanel-deploy" (built files the server runs)
+
+
+2. TECHNOLOGY
+-------------
+- Frontend: Next.js 15 (React, TypeScript, Tailwind CSS), exported as static files.
+- Backend:  Laravel 13 (PHP 8.3) JSON API at /portal/v1.
+- Database: MariaDB 10.11 on the cPanel server.
+- Hosting:  cPanel shared hosting (server.thehackerstudio.com, IP 169.58.234.45),
+            behind Cloudflare (DNS for legacypixels.net is managed in Cloudflare).
+
+
+3. MAIN FEATURES
+----------------
+Work
+- Projects (add, edit, delete; target end date optional).
+- Tasks (every field optional when creating; tasks with no project go to "General tasks";
+  no due date = never overdue). Submissions, reviews with a quality rubric, revisions,
+  dependencies, comments, attachments, work logs.
+Workforce
+- Attendance check-in/out, corrections, shift templates, holidays, leave requests and
+  balances, overtime requests.
+Tracking & performance
+- Authorized activity tracking (desktop agent), privacy notice, team tracking summaries.
+- Productivity scores: Attendance, Output, Quality, Deadlines, Work-log accuracy.
+  Tasks without a due date count for output/quality in the period they are approved.
+- Analytics section for the owner (per-employee performance, trends, comparisons).
+Pay
+- Payroll runs (draft, review, approval, export, mark paid, reopen), payslips,
+  compensation profiles.
+People & administration
+- Add employee: the admin creates the login (email + password, or a generated password)
+  and shares it with the employee; the employee must change it at first sign-in.
+- Reset password, edit employee details, delete employee (sign-in is closed too).
+- Teams, roles, extra permissions (the owner can give any permission to anyone).
+- Assets register, policies (versioned: draft -> submit -> owner approves),
+  retention, audit log, reports, notifications (in-app and email).
+Everywhere
+- Add / Edit / Delete on projects, tasks, teams, employees, shifts, holidays, assets and
+  policy drafts. Deletes are SOFT deletes: rows stay in the database marked deleted, so
+  history and reports stay correct. Approved policies, payroll runs, attendance and the
+  audit log cannot be deleted by design.
+
+
+4. ROLES
+--------
+Owner (everything), Administrator, HR, Payroll officer, Manager, Reviewer / team lead,
+Employee, Auditor (read-only). Owner can grant any single permission to any person.
+
+
+5. DEPLOYMENT (cPanel)
+----------------------
+- Code lives in ~/repositories/legacy-pixels (cPanel Git Version Control, branch
+  cpanel-deploy). The Laravel API runs from there and is NOT inside public_html.
+- The built portal is copied to public_html/portal by .cpanel.yml on "Deploy HEAD Commit".
+- public_html/portal/api.php hands /portal/v1 requests to Laravel.
+- Settings: ~/repositories/legacy-pixels/apps/api/.env (database, mail, URLs). Never commit
+  or share this file.
+- Background jobs: one cron entry runs "php artisan schedule:run" every minute (outbox,
+  reminders, scores, retention, clean-up).
+- The /portal folder runs PHP 8.3 (set in its .htaccess); the main website keeps PHP 8.2.
+
+How to release an update
+1. Push the change to GitHub (branch main), rebuild the deploy bundle (branch cpanel-deploy).
+2. cPanel -> Git Version Control -> legacy-pixels -> Manage -> Pull or Deploy ->
+   "Update from Remote", then "Deploy HEAD Commit".
+3. If the update includes database changes: back up the database first, then run
+   "php artisan migrate --force" in the API folder (a one-time cron job works).
+
+Database backups taken before each database change are in /home/legacypixels
+(db-backup-before-*.sql).
+
+
+6. EMAIL
+--------
+Invitations/notifications are sent from no-reply@legacypixels.net through the server's own
+mail system. legacypixels.net has no SPF/DKIM records yet (they must be added in Cloudflare),
+so some messages may land in spam.
+
+
+7. KNOWN ITEMS / TO DO
+----------------------
+- PHP "fileinfo" extension is missing on the server. The portal works around it, but the
+  hosting company should enable it for PHP 8.3 (WHM -> EasyApache 4).
+- Retention policy is still a draft: the owner should approve it (Admin -> Policies) so the
+  nightly record clean-up can run.
+- Google Drive storage is built in but switched off; it needs the client's Google Workspace
+  (service account + three Shared Drives). Files are currently stored privately on the server.
+- Single sign-on with Google is supported but not configured; sign-in is email + password.
+- The main website (legacypixels.net) has its own database connection errors in its PHP
+  error log - for its developer to check.
+- Demo accounts (@legacypixels.test) exist for testing; change their passwords or delete them
+  before real use.
+
+
+8. TESTS
+--------
+Backend: 480+ automated tests (php artisan test). Frontend: TypeScript check and unit tests
+(npx tsc --noEmit, npx vitest run). All pass at the time of this report.

@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, FolderKanban, ListChecks, ClipboardCheck, Clock, CalendarDays, CalendarClock, Timer, MonitorDot,
-  Gauge, Wallet, Receipt, Users, Laptop, BarChart3, ScrollText, Settings, NotebookPen, ShieldCheck, type LucideIcon,
+  Gauge, Wallet, Receipt, Users, Laptop, BarChart3, ScrollText, Settings, NotebookPen, ShieldCheck, TrendingUp, type LucideIcon,
 } from "lucide-react";
 import { can } from "@/lib/rbac";
 import type { Me } from "@/lib/types";
@@ -50,6 +50,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: "/tracking", label: "Tracking", icon: MonitorDot, visible: (me) => can(me, "monitoring.summary.read") },
       { href: "/scores", label: "Scores", icon: Gauge, visible: (me) => can(me, "score.read") },
+      { href: "/analytics", label: "Analytics", icon: TrendingUp, visible: (me) => can(me, "analytics.read") },
     ],
   },
   {
