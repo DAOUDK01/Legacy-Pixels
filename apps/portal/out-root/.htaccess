@@ -1,0 +1,87 @@
+# Legacy Pixels Workforce Portal — Apache/cPanel hosting of the static export (`STATIC_EXPORT=1`).
+# Served from public_html/workforce.legacypixels.net as https://workforce.legacypixels.net (built without a base path).
+# Patterns below are relative to this folder. /v1 is handed to the Laravel API; everything
+# else is a static file. Dynamic pages (/tasks/<id>/ ...) are served by their "_" placeholder page,
+# which reads the real id from the address bar.
+
+Options -Indexes
+DirectoryIndex index.html
+ErrorDocument 404 /404.html
+
+<IfModule mod_headers.c>
+  # "set" (not only "always set") so these replace the headers inherited from the main site's
+  # public_html/.htaccess instead of being sent alongside them.
+  Header always set X-Content-Type-Options "nosniff"
+  Header set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "DENY"
+  Header set X-Frame-Options "DENY"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+  Header set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+  Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains"
+  Header set Strict-Transport-Security "max-age=63072000; includeSubDomains"
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' blob:; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests"
+  Header set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' blob:; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests"
+  # Hashed build assets never change; pages always revalidate.
+  <FilesMatch "\.(js|css|woff2?)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+  <FilesMatch "\.(html|txt)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  # HTTPS only.
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+  # Pass the Authorization header (Windows agent device credentials) through to PHP.
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+  # The API: /v1/... -> Laravel.
+  RewriteRule ^v1(/.*)?$ api.php [L,QSA]
+
+  # No other PHP is executable, and api.php cannot be requested directly (only via /v1).
+  RewriteCond %{ENV:REDIRECT_STATUS} ^$
+  RewriteRule \.php$ - [F,L,NC]
+
+  # Dynamic pages -> their "_" placeholder page. The .txt files are the in-app navigation payloads.
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^tasks/[^/]+/review(/index)?\.txt$ tasks/_/review/index.txt [L]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^(tasks|projects|people|payslips|scores|reports|payroll/runs|tracking/sessions)/[^/]+/index\.txt$ $1/_/index.txt [L]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^(tasks|projects|people|payslips|scores|reports|payroll/runs|tracking/sessions)/[^/]+\.txt$ $1/_/index.txt [L]
+
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^tasks/[^/]+/review/?$ tasks/_/review/index.html [L]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^(tasks|projects|people|payslips|scores|reports|payroll/runs|tracking/sessions)/[^/]+/?$ $1/_/index.html [L]
+</IfModule>
+
+# BEGIN cPanel-generated php ini directives, do not edit
+<IfModule php8_module>
+   php_value error_log "/home/legacypixels/logs/php.error.log"
+   php_flag log_errors On
+</IfModule>
+<IfModule lsapi_module>
+   php_value error_log "/home/legacypixels/logs/php.error.log"
+   php_flag log_errors On
+</IfModule>
+# END cPanel-generated php ini directives, do not edit
+
+# php -- BEGIN cPanel-generated handler, do not edit
+# Set the “ea-php83” package as the default “PHP” programming language.
+# (SetHandler, not AddHandler: the main domain runs PHP 8.2 under PHP-FPM; Laravel needs 8.3.)
+<FilesMatch "\.(php|php8|phtml)$">
+  SetHandler application/x-httpd-ea-php83
+</FilesMatch>
+# php -- END cPanel-generated handler, do not edit
