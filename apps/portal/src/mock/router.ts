@@ -2,6 +2,7 @@
  * Mock API router. Dispatches "METHOD /path" to handler modules that implement the /v1 contract
  * from spec section 23, including the error envelope, If-Match versioning and idempotency keys.
  */
+import { analyticsRoutes } from "./handlers/analytics";
 import type { ApiErrorBody, Me } from "@/lib/types";
 import { ApiError, type HttpMethod, type RequestOptions } from "@/lib/api/transport";
 import { getDb, persist } from "./db";
@@ -32,6 +33,7 @@ const compiled: Compiled[] = [
   ...peopleRoutes,
   ...adminRoutes,
   ...agentRoutes,
+  ...analyticsRoutes,
 ].map((r) => {
   const keys: string[] = [];
   const pattern = r.path.replace(/:([a-zA-Z]+)/g, (_, k) => {

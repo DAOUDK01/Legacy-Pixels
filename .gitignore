@@ -8,3 +8,4 @@ out/
 .env
 vendor/
 deploy/*.local.*
+out-root/

@@ -54,8 +54,20 @@ export function relativeTime(iso: string, now = Date.now()): string {
 }
 
 /** Offset in minutes of `tz` at the given instant (e.g. +300 for Asia/Karachi). */
+/** Formatter instances are costly to build; reuse one per locale + options (hot in the mock datastore). */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+function formatter(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale}|${JSON.stringify(options)}`;
+  let f = formatters.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat(locale, options);
+    formatters.set(key, f);
+  }
+  return f;
+}
+
 export function tzOffsetMinutes(tz: string, at: Date): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
+  const parts = formatter("en-US", {
     timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", second: "2-digit",
   }).formatToParts(at);
@@ -75,7 +87,7 @@ export function zonedToUtc(date: string, hhmm: string, tz: string): string {
 /** Business date (YYYY-MM-DD) of an instant in a timezone. */
 export function businessDate(iso: string | Date, tz = DEFAULT_TZ): string {
   const d = typeof iso === "string" ? new Date(iso) : iso;
-  return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+  return formatter("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 }
 
 export function addDays(date: string, days: number): string {
