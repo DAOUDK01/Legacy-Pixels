@@ -291,7 +291,7 @@ final class GoogleDriveBroker implements StorageBroker
             && isset($file['size']) && (int) $file['size'] === $total
             && empty($file['trashed'])
             && ($file['appProperties']['logicalAssetId'] ?? null) === $media->id
-            && (! isset($file['driveId']) || $file['driveId'] === $driveId)
+            && (! isset($file['driveId']) || $file['driveId'] === $this->root($driveId)['drive'])
             && (empty($file['sha256Checksum']) || $media->sha256 === null || hash_equals(strtolower($media->sha256), strtolower((string) $file['sha256Checksum'])));
     }
 
@@ -429,9 +429,10 @@ final class GoogleDriveBroker implements StorageBroker
     /** @return list<array<string,mixed>> non-trashed files carrying the logical asset id */
     private function filesOf(string $mediaId, string $driveId): array
     {
+        $scope = $this->scope($driveId);
         $response = $this->call(fn (PendingRequest $http) => $http->get(self::API.'/files', [
             'q' => "appProperties has { key='logicalAssetId' and value='".$this->escape($mediaId)."' } and trashed = false",
-            'corpora' => 'drive', 'driveId' => $driveId, 'includeItemsFromAllDrives' => 'true', 'supportsAllDrives' => 'true',
+            ...$scope,
             'fields' => 'files('.self::FIELDS.')', 'pageSize' => 100,
         ]));
         if (! $response->successful()) {
@@ -469,9 +470,10 @@ final class GoogleDriveBroker implements StorageBroker
 
     private function findFolder(string $driveId, string $parentId, string $name): ?string
     {
+        $scope = $this->scope($driveId);
         $response = $this->call(fn (PendingRequest $http) => $http->get(self::API.'/files', [
             'q' => "'".$this->escape($parentId)."' in parents and name = '".$this->escape($name)."' and mimeType = '".self::FOLDER_MIME."' and trashed = false",
-            'corpora' => 'drive', 'driveId' => $driveId, 'includeItemsFromAllDrives' => 'true', 'supportsAllDrives' => 'true',
+            ...$scope,
             'fields' => 'files(id,name)', 'orderBy' => 'createdTime', 'pageSize' => 10,
         ]));
         if (! $response->successful()) {
@@ -497,12 +499,139 @@ final class GoogleDriveBroker implements StorageBroker
 
     /* ------------------------------------------------------------------ plumbing */
 
+    /**
+     * The configured id is either a Shared Drive id or a folder inside one (a folder link pasted from
+     * Drive). Returns the folder new hierarchies are created under and the Shared Drive that holds it
+     * (null for a folder in someone's My Drive, where a service account cannot own files).
+     *
+     * @return array{root:string, drive:?string}
+     */
+    public function root(string $configuredId): array
+    {
+        $key = 'media:drive:root:'.sha1($configuredId);
+        $cached = Cache::get($key);
+        if (is_array($cached) && isset($cached['root'])) {
+            return $cached;
+        }
+
+        $response = $this->call(fn (PendingRequest $http) => $http->get(self::API.'/files/'.$configuredId, [
+            'fields' => 'id,name,mimeType,driveId,trashed,capabilities(canAddChildren)', 'supportsAllDrives' => 'true',
+        ]));
+        if (in_array($response->status(), [403, 404], true) && preg_match('/^0A[A-Za-z0-9_-]{17}$/', $configuredId)) {
+            // A Shared Drive id under the narrow drive.file scope, which cannot read the drive's root folder.
+            $root = ['root' => $configuredId, 'drive' => $configuredId];
+            Cache::put($key, $root, now()->addDay());
+
+            return $root;
+        }
+        if ($response->status() === 404) {
+            throw new StorageUnavailable('The configured Drive folder was not found. Share it (or its Shared Drive) with the service account as a Content manager.');
+        }
+        if (! $response->successful()) {
+            throw $this->failure($response, 'folder lookup');
+        }
+        if ($response->json('mimeType') !== self::FOLDER_MIME || $response->json('trashed') === true) {
+            throw new StorageUnavailable('The configured Drive id is not a folder or Shared Drive.');
+        }
+        $drive = $response->json('driveId');
+        $root = ['root' => $configuredId, 'drive' => is_string($drive) && $this->validId($drive) ? $drive : null];
+        Cache::put($key, $root, now()->addDay());
+
+        return $root;
+    }
+
+    /** @return array<string,string> list parameters scoped to the drive that holds the configured root */
+    private function scope(string $configuredId): array
+    {
+        $drive = $this->root($configuredId)['drive'];
+
+        return $drive === null
+            ? ['corpora' => 'user', 'includeItemsFromAllDrives' => 'true', 'supportsAllDrives' => 'true']
+            : ['corpora' => 'drive', 'driveId' => $drive, 'includeItemsFromAllDrives' => 'true', 'supportsAllDrives' => 'true'];
+    }
+
+    /**
+     * End-to-end check of the configured storage for operators: token, every configured root, and a
+     * small file written, read back and removed in the project root.
+     *
+     * @return list<array{check:string, ok:bool, detail:string}>
+     */
+    public function selfTest(): array
+    {
+        $results = [];
+        $add = function (string $check, bool $ok, string $detail) use (&$results): bool {
+            $results[] = ['check' => $check, 'ok' => $ok, 'detail' => $detail];
+
+            return $ok;
+        };
+
+        try {
+            $this->account->token(true);
+            $add('credentials', true, 'Service account '.$this->account->email().' signed in.');
+        } catch (\Throwable $e) {
+            $add('credentials', false, $e->getMessage());
+
+            return $results;
+        }
+
+        $roots = array_filter([
+            'project' => config('portal.storage.drive.project_drive_id'),
+            'sensitive' => config('portal.storage.drive.sensitive_drive_id'),
+            'hr' => config('portal.storage.drive.hr_drive_id'),
+        ], static fn ($id) => is_string($id) && $id !== '');
+        if ($roots === []) {
+            $add('folders', false, 'DRIVE_PROJECT_MEDIA_ID is empty.');
+
+            return $results;
+        }
+        foreach ($roots as $pool => $id) {
+            try {
+                Cache::forget('media:drive:root:'.sha1($id));
+                $root = $this->root($id);
+                $add("{$pool} folder", $root['drive'] !== null, $root['drive'] === null
+                    ? 'Found, but it is in a My Drive: a service account cannot store files there. Use a Shared Drive (or a folder inside one).'
+                    : 'Found inside Shared Drive '.$root['drive'].'.');
+            } catch (\Throwable $e) {
+                $add("{$pool} folder", false, $e->getMessage());
+            }
+        }
+
+        $target = $this->driveFor(MediaLocation::PROJECT);
+        $bytes = 'Legacy Pixels storage self-test '.now()->toIso8601String();
+        try {
+            $parent = $this->resolveFolder($target, ['_selftest']);
+            $created = $this->call(fn (PendingRequest $http) => $http
+                ->withBody(json_encode(['name' => 'selftest.txt', 'parents' => [$parent]]), 'application/json')
+                ->post(self::API.'/files?supportsAllDrives=true&fields=id'));
+            $fileId = $created->json('id');
+            if (! $created->successful() || ! is_string($fileId)) {
+                throw $this->failure($created, 'test file creation');
+            }
+            $upload = $this->call(fn (PendingRequest $http) => $http
+                ->withBody($bytes, 'text/plain')
+                ->patch(self::UPLOAD.'/files/'.$fileId.'?uploadType=media&supportsAllDrives=true'));
+            if (! $upload->successful()) {
+                $this->remove($fileId);
+                throw $this->failure($upload, 'test upload');
+            }
+            $add('write', true, 'Uploaded a test file.');
+            $read = $this->call(fn (PendingRequest $http) => $http->get(self::API.'/files/'.$fileId, ['alt' => 'media', 'supportsAllDrives' => 'true']));
+            $add('read', $read->successful() && $read->body() === $bytes, $read->successful() ? 'Read the test file back.' : 'Download failed ('.$read->status().').');
+            $this->remove($fileId);
+            $add('delete', true, 'Removed the test file.');
+        } catch (\Throwable $e) {
+            $add('write', false, $e->getMessage());
+        }
+
+        return $results;
+    }
+
     private function driveFor(string $pool): string
     {
         $id = match ($pool) {
             MediaLocation::PROJECT => config('portal.storage.drive.project_drive_id'),
-            MediaLocation::HR => config('portal.storage.drive.hr_drive_id') ?: config('portal.storage.drive.sensitive_drive_id'),
-            default => config('portal.storage.drive.sensitive_drive_id'),
+            MediaLocation::HR => config('portal.storage.drive.hr_drive_id') ?: config('portal.storage.drive.sensitive_drive_id') ?: config('portal.storage.drive.project_drive_id'),
+            default => config('portal.storage.drive.sensitive_drive_id') ?: config('portal.storage.drive.project_drive_id'),
         };
         if (! is_string($id) || ! $this->validId($id)) {
             throw new StorageUnavailable('Drive storage is not configured.');

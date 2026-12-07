@@ -85,14 +85,31 @@ final class FakeDrive
             return Http::response($this->failBody ?? ['error' => ['code' => $this->failNext[0]]], array_shift($this->failNext));
         }
 
+        if ($method === 'PATCH' && ($query['uploadType'] ?? null) === 'media' && isset($this->files[basename($path)])) {
+            $id = basename($path);
+            $this->files[$id]['bytes'] = $request->body();
+            $this->files[$id]['size'] = (string) strlen($request->body());
+
+            return Http::response($this->public($this->files[$id]));
+        }
         if (str_starts_with($path, '/upload/drive/v3/files')) {
             return isset($query['upload_id']) ? $this->sessionRequest($request, $query['upload_id']) : $this->startSession($request, $query);
         }
         if ($path === '/drive/v3/files') {
+            if ($method === 'POST' && ($request->data()['mimeType'] ?? null) !== 'application/vnd.google-apps.folder') {
+                return Http::response(['id' => $this->addFile($request->data(), '')]);
+            }
+
             return $method === 'POST' ? $this->createFolder($request) : $this->list((string) ($query['q'] ?? ''));
         }
         $id = basename($path);
         $file = $this->files[$id] ?? null;
+        if ($file === null && $method === 'GET' && ($query['alt'] ?? null) !== 'media' && $this->isFolder($id)) {
+            $drive = $this->driveOf($id);
+
+            return Http::response(array_filter(['id' => $id, 'name' => $this->folders[$id]['name'] ?? $id, 'mimeType' => 'application/vnd.google-apps.folder',
+                'driveId' => str_starts_with($drive, '0A') ? $drive : null, 'trashed' => false], static fn ($v) => $v !== null));
+        }
         if ($file === null) {
             return Http::response(['error' => ['code' => 404]], 404);
         }
@@ -203,6 +220,12 @@ final class FakeDrive
         ];
 
         return $id;
+    }
+
+    /** A created folder, or a Shared Drive root (ids starting with "0A", as Google issues them). */
+    private function isFolder(string $id): bool
+    {
+        return isset($this->folders[$id]) || str_starts_with($id, '0A');
     }
 
     private function driveOf(string $folder): string

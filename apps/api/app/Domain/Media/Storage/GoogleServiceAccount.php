@@ -64,6 +64,11 @@ final class GoogleServiceAccount
         return $token;
     }
 
+    public function email(): string
+    {
+        return $this->credentials()['client_email'];
+    }
+
     /** @return array{client_email:string, private_key:string, private_key_id?:string} */
     private function credentials(): array
     {
