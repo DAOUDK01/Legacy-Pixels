@@ -362,6 +362,50 @@ class GoogleDriveBrokerTest extends TestCase
         $this->assertNull($this->broker()->stat($media));
     }
 
+    public function test_a_folder_link_inside_a_shared_drive_holds_every_pool(): void
+    {
+        $this->drive->folders['1PortalFolderInsideDrive'] = ['name' => 'Portal', 'parent' => '0AClientSharedDrive'];
+        config([
+            'portal.storage.drive.project_drive_id' => '1PortalFolderInsideDrive',
+            'portal.storage.drive.sensitive_drive_id' => null,
+            'portal.storage.drive.hr_drive_id' => null,
+        ]);
+
+        $project = $this->broker()->put($this->asset('reference'), new StringSource('reference'), new MemoryTransferJournal);
+        $this->assertSame('1PortalFolderInsideDrive', $project->driveId);
+        $this->assertStringStartsWith('Portal/projects/', $this->drive->pathOf($project->parentId));
+
+        $export = $this->asset('export', ['category' => 'EXPORT', 'name' => 'export.csv', 'mime_type' => 'text/csv']);
+        $stored = $this->broker()->put($export, new StringSource('export'), new MemoryTransferJournal);
+        $this->assertSame('1PortalFolderInsideDrive', $stored->driveId);
+        $this->assertStringStartsWith('Portal/exports/', $this->drive->pathOf($stored->parentId));
+
+        // Lookups are scoped to the Shared Drive that holds the folder.
+        $lookup = $this->drive->requests('GET', '/drive/v3/files?')[0]['url'];
+        $this->assertStringContainsString('driveId=0AClientSharedDrive', $lookup);
+        $export->forceFill(['drive_id' => $stored->driveId, 'file_id' => $stored->fileId])->save();
+        $this->assertNotNull($this->broker()->stat($export));
+    }
+
+    public function test_self_test_writes_reads_and_removes_a_file(): void
+    {
+        $results = $this->broker()->selfTest();
+        $this->assertSame(['credentials', 'project folder', 'sensitive folder', 'write', 'read', 'delete'], array_column($results, 'check'));
+        $this->assertSame([true, true, true, true, true, true], array_column($results, 'ok'));
+        $this->assertSame([], $this->drive->files, 'the test file is removed');
+
+        $this->drive->folders['1MyDriveFolder'] = ['name' => 'Mine', 'parent' => 'root'];
+        config(['portal.storage.drive.project_drive_id' => '1MyDriveFolder', 'portal.storage.drive.sensitive_drive_id' => null]);
+        $row = collect($this->broker()->selfTest())->firstWhere('check', 'project folder');
+        $this->assertFalse($row['ok']);
+        $this->assertStringContainsString('My Drive', $row['detail']);
+
+        config(['portal.storage.drive.project_drive_id' => '1UnsharedFolder']);
+        $row = collect($this->broker()->selfTest())->firstWhere('check', 'project folder');
+        $this->assertFalse($row['ok']);
+        $this->assertStringContainsString('not found', $row['detail']);
+    }
+
     public function test_missing_configuration_is_a_dependency_error(): void
     {
         config(['portal.storage.drive.project_drive_id' => null]);
