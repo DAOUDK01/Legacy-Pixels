@@ -19,7 +19,10 @@ final class UploadPolicy
     private const BLOCKED_MIME = [
         'application/x-msdownload', 'application/x-msdos-program', 'application/x-dosexec', 'application/x-executable',
         'application/vnd.microsoft.portable-executable', 'application/x-msi', 'application/x-sh', 'application/x-shellscript',
-        'application/x-httpd-php', 'application/java-archive', 'application/vnd.android.package-archive',
+        'application/x-httpd-php', 'application/x-php', 'text/x-php', 'application/x-httpd-php-source',
+        'text/x-python', 'text/x-python-script', 'application/x-python', 'application/x-python-code',
+        'text/x-perl', 'application/x-perl', 'text/x-script.perl', 'text/x-ruby', 'application/x-ruby',
+        'application/x-asp', 'text/asp', 'application/x-aspx', 'application/x-cgi', 'application/java-archive', 'application/vnd.android.package-archive',
         'application/x-apple-diskimage', 'application/x-iso9660-image',
         'text/html', 'application/xhtml+xml', 'application/javascript', 'text/javascript', 'application/x-javascript',
         'application/x-rar-compressed', 'application/vnd.rar', 'application/x-7z-compressed', 'application/x-tar',
@@ -55,7 +58,32 @@ final class UploadPolicy
     public static function blockedExtension(string $extension): bool
     {
         return in_array($extension, (array) config('portal.uploads.blocked_extensions', []), true)
-            || in_array($extension, (array) config('portal.uploads.blocked_archives', []), true);
+            || in_array($extension, (array) config('portal.uploads.blocked_archives', []), true)
+            || in_array($extension, (array) config('portal.uploads.blocked_scripts', []), true);
+    }
+
+    /**
+     * The refused extension of a file name, or null when the name is acceptable. Besides the last
+     * extension, every inner one is checked against the server-script list ("invoice.php.pdf",
+     * "run.py.txt"), and a dot-file such as ".htaccess" counts as its own extension.
+     */
+    public static function blockedIn(string $name): ?string
+    {
+        $last = self::extension($name);
+        if ($last !== '' && self::blockedExtension($last)) {
+            return $last;
+        }
+        $scripts = (array) config('portal.uploads.blocked_scripts', []);
+        $parts = explode('.', strtolower(rtrim($name, ". \t")));
+        array_pop($parts); // the last extension (or the whole name) was handled above
+        foreach ($parts as $part) {
+            $part = trim($part);
+            if ($part !== '' && in_array($part, $scripts, true)) {
+                return $part;
+            }
+        }
+
+        return null;
     }
 
     public static function blockedMime(string $mime): bool
@@ -65,7 +93,7 @@ final class UploadPolicy
 
     public static function blockedMessage(string $extension): string
     {
-        return ".{$extension} files are blocked (executables, active content and unapproved archive types). Use .zip for archives.";
+        return ".{$extension} files are blocked (scripts such as .php, .aspx, .py and .pl, executables, web pages and unapproved archive types). Use .zip for archives.";
     }
 
     public static function maxBytes(): int

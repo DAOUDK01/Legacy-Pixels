@@ -245,7 +245,16 @@ class UploadFlowTest extends TestCase
         $this->as('ali');
 
         $exe = $this->assertApiError($this->intent($draft, 'setup.exe', 1000, 'application/octet-stream'), 400, 'VALIDATION_ERROR');
-        $this->assertSame('.exe files are blocked (executables, active content and unapproved archive types). Use .zip for archives.', $exe->json('fieldErrors.name'));
+        $this->assertSame('.exe files are blocked (scripts such as .php, .aspx, .py and .pl, executables, web pages and unapproved archive types). Use .zip for archives.', $exe->json('fieldErrors.name'));
+        // Server-side scripts, also hidden behind a harmless last extension or a different case.
+        foreach (['shell.php' => 'php', 'Page.ASPX' => 'aspx', 'tool.py' => 'py', 'run.pl' => 'pl', 'x.phtml' => 'phtml', 'index.jsp' => 'jsp',
+            'cgi.cgi' => 'cgi', 'photo.php.jpg' => 'php', 'report.py.pdf' => 'py', '.htaccess' => 'htaccess', 'web.config' => 'config'] as $name => $ext) {
+            $this->assertApiError($this->intent($draft, $name, 1000, 'image/png'), 400, 'VALIDATION_ERROR')
+                ->assertJsonPath('fieldErrors.name', ".$ext files are blocked (scripts such as .php, .aspx, .py and .pl, executables, web pages and unapproved archive types). Use .zip for archives.");
+        }
+        $this->assertApiError($this->intent($draft, 'notes.txt', 1000, 'text/x-php'), 400, 'VALIDATION_ERROR');
+        $this->assertNull(\App\Domain\Media\UploadPolicy::blockedIn('logo.final.v2.png')); // ordinary dots are fine
+        $this->assertNull(\App\Domain\Media\UploadPolicy::blockedIn('python-course-cover.png'));
         foreach ([['pack.rar', 'application/octet-stream'], ['page.HTML', 'application/octet-stream'], ['harmless.png', 'text/html'], ['trick.exe.', 'image/png']] as [$name, $mime]) {
             $this->assertApiError($this->intent($draft, $name, 1000, $mime), 400, 'VALIDATION_ERROR');
         }

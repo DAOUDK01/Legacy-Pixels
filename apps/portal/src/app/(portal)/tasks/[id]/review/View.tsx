@@ -19,6 +19,7 @@ import {
 import { Person, StateBadge, VersionConflictDialog } from "@/components/domain";
 import { useToast } from "@/components/ui/toast";
 import { MediaList } from "@/components/work/MediaList";
+import { LinkList } from "@/components/work/LinkList";
 
 function ReviewPage({ id }: { id: string }) {
   const q = useApiQuery<TaskDetail>(`/tasks/${id}`);
@@ -156,6 +157,7 @@ function Review({ d }: { d: TaskDetail }) {
                     <p className="text-xs font-semibold uppercase text-slate-500">v{compareSub.sequence} (previous)</p>
                     <p className="whitespace-pre-wrap text-sm">{compareSub.summary}</p>
                     <MediaList media={compareSub.media} compact />
+                    <LinkList links={compareSub.links} />
                     {d.reviews.filter((r) => r.submissionId === compareSub.id).map((r) => (
                       <p key={r.id} className="rounded bg-amber-50 p-2 text-xs dark:bg-amber-950/40">Earlier feedback: {r.feedback}</p>
                     ))}
@@ -164,7 +166,8 @@ function Review({ d }: { d: TaskDetail }) {
                 <div className="space-y-2">
                   {compareSub && <p className="text-xs font-semibold uppercase text-slate-500">v{current.sequence} (current)</p>}
                   <p className="whitespace-pre-wrap text-sm">{current.summary}</p>
-                  <MediaList media={current.media} highlight={compareSub ? changed : undefined} />
+                  {(current.media.length > 0 || !current.links?.length) && <MediaList media={current.media} highlight={compareSub ? changed : undefined} />}
+                  <LinkList links={current.links} />
                 </div>
               </div>
             </CardBody>

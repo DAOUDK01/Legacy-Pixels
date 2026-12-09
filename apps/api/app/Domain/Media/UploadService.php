@@ -57,8 +57,9 @@ final class UploadService
         if (! is_int($size) || $size <= 0) {
             $errors['sizeBytes'] = "Empty files can't be uploaded.";
         }
-        if (UploadPolicy::blockedExtension($extension) || UploadPolicy::blockedMime($mime)) {
-            $errors['name'] = UploadPolicy::blockedMessage($extension);
+        $blocked = UploadPolicy::blockedIn($name);
+        if ($blocked !== null || UploadPolicy::blockedMime($mime)) {
+            $errors['name'] = UploadPolicy::blockedMessage($blocked ?? $extension);
         }
         if ($errors) {
             Api::validation($errors, $errors['name'] ?? "The file can't be uploaded.");

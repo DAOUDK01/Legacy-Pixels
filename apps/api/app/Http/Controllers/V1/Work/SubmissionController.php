@@ -34,6 +34,10 @@ class SubmissionController extends Controller
             'removeMediaIds.*' => 'string|max:64',
             'reuseMediaIds' => 'nullable|array|max:500',
             'reuseMediaIds.*' => 'string|max:64',
+            'links' => 'nullable|array|max:'.\App\Domain\Work\SubmissionLinks::MAX,
+            'links.*' => 'array',
+            'links.*.url' => 'nullable|string|max:2048',
+            'links.*.label' => 'nullable|string|max:200',
             'workLogIds' => 'nullable|array|max:500',
             'workLogIds.*' => 'string|max:64',
         ]);

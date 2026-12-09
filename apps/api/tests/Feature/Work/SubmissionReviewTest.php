@@ -318,13 +318,29 @@ class SubmissionReviewTest extends TestCase
         $this->patchApi("/submissions/$draft", ['removeMediaIds' => [$scanning, $this->id('med-ico-1'), $this->id('med-ico-2')]])->assertOk()->assertJsonPath('mediaIds', []);
         $this->assertSame('SCANNING', MediaAsset::query()->findOrFail($scanning)->state); // only the link is removed
         $empty = $this->postApi("/submissions/$draft/submit", ['summary' => 'Consistent stroke weight everywhere'], $this->ifMatch(5));
-        $this->assertApiError($empty, 400, 'VALIDATION_ERROR')->assertJsonPath('fieldErrors.files', 'Attach at least one file.');
+        $this->assertApiError($empty, 400, 'VALIDATION_ERROR')->assertJsonPath('fieldErrors.files', 'Attach at least one file or link.');
+
+        // Links: only absolute http(s) addresses; the list is replaced as a whole.
+        foreach (['javascript:alert(1)', 'data:text/html,x', 'figma.com/file/x', 'https://exa mple.com', 'ftp://files.example.com/a', 'https://localhost/x'] as $bad) {
+            $this->assertApiError($this->patchApi("/submissions/$draft", ['links' => [['url' => $bad]]]), 400, 'VALIDATION_ERROR');
+        }
+        $linked = $this->patchApi("/submissions/$draft", ['links' => [
+            ['url' => 'https://www.figma.com/file/abc/Icons', 'label' => 'Figma file'],
+            ['url' => 'https://www.figma.com/file/abc/Icons'],
+            ['url' => 'http://drive.example.com/folder?id=1'],
+        ]])->assertOk();
+        $this->assertCount(2, $linked->json('links'));
+        $this->assertSame('Figma file', $linked->json('links.0.label'));
+        $this->patchApi("/submissions/$draft", ['links' => []])->assertOk()->assertJsonPath('links', []);
+        $this->patchApi("/submissions/$draft", ['links' => [['url' => 'https://www.figma.com/file/abc/Icons', 'label' => 'Figma file']]])->assertOk();
 
         $this->patchApi("/submissions/$draft", ['reuseMediaIds' => [$this->id('med-ico-1')]])->assertOk();
         $this->assertApiError($this->postApi("/submissions/$draft/submit", ['summary' => 'Consistent stroke weight everywhere'], $this->ifMatch(4)), 409, 'VERSION_CONFLICT');
         $this->assertSame('DRAFT', $this->submissionModel($draft)->state);
         $done = $this->postApi("/submissions/$draft/submit", ['summary' => 'Consistent stroke weight everywhere'], $this->ifMatch(5))->assertOk();
         $done->assertJsonPath('task.state', 'SUBMITTED')->assertJsonPath('task.version', 6)->assertJsonPath('submission.sequence', 2);
+        $done->assertJsonPath('submission.links.0.url', 'https://www.figma.com/file/abc/Icons'); // frozen with the version
+        $this->assertApiError($this->patchApi("/submissions/$draft", ['links' => []]), 409, 'INVALID_TRANSITION');
         $this->assertSame('SUPERSEDED', $this->submissionModel($this->id('sub-icons-1'))->state);
         $this->assertSame('Version 2', TaskEvent::query()->where('task_id', $icons)->where('transition', 'submit')->value('reason'));
         $this->assertSame(1, AuditEvent::query()->where('action', 'submission.submit')->where('target_id', $draft)->count());
