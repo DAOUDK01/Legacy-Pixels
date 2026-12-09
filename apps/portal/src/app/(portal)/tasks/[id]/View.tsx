@@ -25,6 +25,7 @@ import { useToast } from "@/components/ui/toast";
 import { TaskTransitions } from "@/components/work/TaskTransitions";
 import { SubmissionComposer } from "@/components/work/SubmissionComposer";
 import { MediaList } from "@/components/work/MediaList";
+import { LinkList } from "@/components/work/LinkList";
 import { DueText } from "@/components/work/TaskViews";
 
 const PENDING = ["INITIATED", "RECEIVING", "SCANNING", "TRANSFERRING"];
@@ -204,7 +205,7 @@ function SubmissionTimeline({ d }: { d: TaskDetail }) {
               <p className="text-xs text-slate-500">Submitted {s.submittedAt ? fmtDateTime(s.submittedAt) : "—"} by <Person id={s.authorId} size={16} /></p>
             </div>
             <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700 dark:text-slate-300">{s.summary}</p>
-            <div className="mt-3"><MediaList media={s.media} compact /></div>
+            <div className="mt-3 space-y-2">{(s.media.length > 0 || !s.links?.length) && <MediaList media={s.media} compact />}<LinkList links={s.links} /></div>
             {review ? (
               <div className={`mt-3 rounded-md p-3 text-sm ${review.decision === "APPROVE" ? "bg-emerald-50 dark:bg-emerald-950/40" : "bg-amber-50 dark:bg-amber-950/40"}`}>
                 <p className="flex flex-wrap items-center gap-2 font-medium">

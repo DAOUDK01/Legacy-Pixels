@@ -5,7 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\BelongsToOrganization;
 use App\Support\Api;
 
-/** Immutable once submitted: summary and file associations are frozen at submission. */
+/** Immutable once submitted: summary, file associations and links are frozen at submission. */
 class Submission extends BaseModel
 {
     use BelongsToOrganization;
@@ -16,6 +16,7 @@ class Submission extends BaseModel
     {
         return [
             'work_log_ids' => 'array',
+            'links' => 'array',
             'submitted_at' => 'datetime',
             'frozen_at' => 'datetime',
             'sequence' => 'integer',
@@ -44,6 +45,7 @@ class Submission extends BaseModel
             'summary' => $this->summary ?? '',
             'state' => $this->state,
             'mediaIds' => array_values($mediaIds),
+            'links' => array_values($this->links ?? []),
             'workLogIds' => $this->work_log_ids ?? [],
             'submittedAt' => Api::ts($this->submitted_at),
             'frozenAt' => Api::ts($this->frozen_at),

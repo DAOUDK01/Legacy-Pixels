@@ -132,6 +132,8 @@ export async function uploadFile(
   ctx: { taskId: string; submissionDraftId: string; category?: T.MediaCategory },
   onUpdate: (p: Partial<UploadProgress>) => void,
 ): Promise<string> {
+  const blocked = blockedExtension(file.name);
+  if (blocked) throw new ApiError(400, { code: "VALIDATION_ERROR", message: blockedMessage(blocked), requestId: "client", retryable: false });
   const intent = await api.post<{ uploadId: string; mediaId: string; chunkBytes: number; expiresAt: string }>(
     "/uploads",
     { taskId: ctx.taskId, submissionDraftId: ctx.submissionDraftId, category: ctx.category ?? "PROJECT_OUTPUT", name: file.name, sizeBytes: file.size, mimeType: file.type || "application/octet-stream" },
@@ -169,4 +171,45 @@ export async function uploadFile(
   return done.mediaId;
 }
 
-export const ACCEPT_HINT = "Images, PDFs, design sources, video and .zip archives up to 10 GiB. Executables and other archive types are blocked.";
+export const ACCEPT_HINT = "Images, PDFs, design sources, video and .zip archives up to 10 GiB. Scripts (.php, .aspx, .py, .pl...), executables and other archive types are blocked.";
+
+/** Mirrors the API's upload rules so a blocked file is refused before any bytes are sent. */
+const BLOCKED_LAST = new Set([
+  "exe", "msi", "bat", "cmd", "com", "scr", "ps1", "vbs", "js", "jar", "sh", "dll", "html", "htm", "svgz", "hta", "lnk", "apk", "app", "dmg", "iso",
+  "rar", "7z", "tar", "gz", "bz2", "xz", "cab",
+]);
+const BLOCKED_SCRIPTS = new Set([
+  "php", "php3", "php4", "php5", "php7", "php8", "phtml", "pht", "phps", "phar", "inc",
+  "asp", "aspx", "ascx", "ashx", "asmx", "asax", "axd", "cshtml", "vbhtml", "config", "cer", "asa",
+  "jsp", "jspx", "jsw", "jsv", "jspf", "war",
+  "py", "pyc", "pyo", "pyw", "pyz",
+  "pl", "pm", "cgi", "fcgi", "rb", "erb", "lua", "tcl",
+  "bash", "zsh", "csh", "ksh", "psm1", "psd1", "vbe", "jse", "wsf", "wsh", "reg", "scf", "pif", "cpl", "msc",
+  "shtml", "shtm", "stm", "xhtml", "htaccess", "htpasswd", "mjs", "cjs",
+]);
+
+/** The refused extension in a file name ("photo.php.jpg" -> "php"), or null when the name is fine. */
+export function blockedExtension(name: string): string | null {
+  const parts = name.replace(/[.\s]+$/, "").toLowerCase().split(".");
+  if (parts.length < 2) return null;
+  const last = parts[parts.length - 1].trim();
+  if (BLOCKED_LAST.has(last) || BLOCKED_SCRIPTS.has(last)) return last;
+  for (const part of parts.slice(0, -1)) if (BLOCKED_SCRIPTS.has(part.trim())) return part.trim();
+  return null;
+}
+
+export function blockedMessage(ext: string): string {
+  return `.${ext} files are blocked (scripts such as .php, .aspx, .py and .pl, executables, web pages and unapproved archive types). Use .zip for archives.`;
+}
+
+/** True for an absolute http(s) address with a real host name, the same rule the API applies. */
+export function validLink(url: string): boolean {
+  const value = url.trim();
+  if (!value || value.length > 2048 || /[\s\u0000-\u001f\u007f]/.test(value)) return false;
+  try {
+    const u = new URL(value);
+    return (u.protocol === "https:" || u.protocol === "http:") && u.hostname.includes(".") && !u.username;
+  } catch {
+    return false;
+  }
+}

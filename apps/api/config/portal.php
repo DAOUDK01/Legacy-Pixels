@@ -81,6 +81,17 @@ return [
         'encrypt_spool' => filter_var(env('UPLOAD_ENCRYPT_SPOOL', true), FILTER_VALIDATE_BOOL),
         'blocked_extensions' => ['exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'ps1', 'vbs', 'js', 'jar', 'sh', 'dll', 'html', 'htm', 'svgz', 'hta', 'lnk', 'apk', 'app', 'dmg', 'iso'],
         'blocked_archives' => ['rar', '7z', 'tar', 'gz', 'bz2', 'xz', 'cab'],
+        // Server-side scripts and web handlers: refused as the last extension and anywhere in the
+        // name ("photo.php.jpg"), so a misconfigured web server can never be tricked into running one.
+        'blocked_scripts' => [
+            'php', 'php3', 'php4', 'php5', 'php7', 'php8', 'phtml', 'pht', 'phps', 'phar', 'inc',
+            'asp', 'aspx', 'ascx', 'ashx', 'asmx', 'asax', 'axd', 'cshtml', 'vbhtml', 'config', 'cer', 'asa',
+            'jsp', 'jspx', 'jsw', 'jsv', 'jspf', 'war',
+            'py', 'pyc', 'pyo', 'pyw', 'pyz',
+            'pl', 'pm', 'cgi', 'fcgi', 'rb', 'erb', 'lua', 'tcl',
+            'bash', 'zsh', 'csh', 'ksh', 'psm1', 'psd1', 'vbe', 'jse', 'wsf', 'wsh', 'reg', 'scf', 'pif', 'cpl', 'msc',
+            'shtml', 'shtm', 'stm', 'xhtml', 'htaccess', 'htpasswd', 'mjs', 'cjs',
+        ],
         'clamav' => env('CLAMAV_COMMAND'), // e.g. "clamdscan --no-summary"; null = signature checks only
     ],
 

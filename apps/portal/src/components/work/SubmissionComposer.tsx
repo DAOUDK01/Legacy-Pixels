@@ -2,15 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, CloudOff, FilePlus2, Send, Upload } from "lucide-react";
+import { CheckCircle2, CloudOff, FilePlus2, Link2, Plus, Send, Upload } from "lucide-react";
 import type { TaskDetail, UploadProgress } from "@/lib/api/work";
-import { ACCEPT_HINT, uploadFile } from "@/lib/api/work";
+import { ACCEPT_HINT, uploadFile, validLink } from "@/lib/api/work";
 import { api, ApiError, errorMessage } from "@/lib/api/transport";
 import { fmtBytes } from "@/lib/time";
-import { Badge, Button, Card, CardBody, CardHeader, Checkbox, Field, InlineError, Notice, Progress, Textarea } from "@/components/ui";
+import { Badge, Button, Card, CardBody, CardHeader, Checkbox, Field, InlineError, Input, Notice, Progress, Textarea } from "@/components/ui";
 import { StateBadge } from "@/components/domain";
 import { useToast } from "@/components/ui/toast";
 import { MediaList } from "./MediaList";
+import { LinkList } from "./LinkList";
 
 export function SubmissionComposer({ detail }: { detail: TaskDetail }) {
   const { task } = detail;
@@ -25,6 +26,10 @@ export function SubmissionComposer({ detail }: { detail: TaskDetail }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [checks, setChecks] = useState<Record<string, boolean>>({});
+  const [linkUrl, setLinkUrl] = useState("");
+  const [linkLabel, setLinkLabel] = useState("");
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [savingLink, setSavingLink] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const draftId = draft?.id;
 
@@ -86,6 +91,43 @@ export function SubmissionComposer({ detail }: { detail: TaskDetail }) {
     refresh();
   };
 
+  const saveLinks = async (links: { id?: string; url: string; label?: string }[]) => {
+    if (!draft) return;
+    setSavingLink(true);
+    setLinkError(null);
+    try {
+      await api.patch(`/submissions/${draft.id}`, { links });
+      await refresh();
+      return true;
+    } catch (e) {
+      setLinkError(errorMessage(e));
+      return false;
+    } finally {
+      setSavingLink(false);
+    }
+  };
+
+  const addLink = async () => {
+    if (!draft) return;
+    let url = linkUrl.trim();
+    if (url && !/^[a-z][a-z0-9+.-]*:/i.test(url)) url = `https://${url}`; // "figma.com/file/..." -> https://
+    if (!validLink(url)) {
+      setLinkError("Enter a full web address, for example https://www.figma.com/file/...");
+      return;
+    }
+    const current = draft.links ?? [];
+    if (current.some((l) => l.url === url)) {
+      setLinkError("This link is already attached.");
+      return;
+    }
+    if (await saveLinks([...current, { url, label: linkLabel.trim() || undefined }])) {
+      setLinkUrl("");
+      setLinkLabel("");
+    }
+  };
+
+  const removeLink = (id: string) => saveLinks((draft?.links ?? []).filter((l) => l.id !== id));
+
   const submit = async () => {
     if (!draft) return;
     setSubmitting(true);
@@ -120,17 +162,19 @@ export function SubmissionComposer({ detail }: { detail: TaskDetail }) {
     );
   }
 
-  const allAvailable = draft.media.length > 0 && draft.media.every((m) => m.state === "AVAILABLE");
+  const links = draft.links ?? [];
+  const filesReady = draft.media.every((m) => m.state === "AVAILABLE");
+  const hasAttachment = draft.media.length > 0 || links.length > 0;
   const inflight = uploads.length > 0;
   const blockedFiles = draft.media.filter((m) => ["FAILED", "QUARANTINED", "EXPIRED", "DELETED"].includes(m.state));
   const pendingFiles = draft.media.filter((m) => ["INITIATED", "RECEIVING", "SCANNING", "TRANSFERRING"].includes(m.state));
-  const ready = allAvailable && !inflight && summary.trim().length >= 10;
+  const ready = hasAttachment && filesReady && !inflight && summary.trim().length >= 10;
 
   return (
     <Card>
       <CardHeader
         title={<span className="flex items-center gap-2">Submission composer <Badge tone="blue">Draft v{draft.sequence}</Badge></span>}
-        description="Submit becomes available once every file is scanned and available and your note describes the delivered work."
+        description="Attach files, links or both. Submit becomes available once every file is scanned and available and your note describes the delivered work."
       />
       <CardBody className="space-y-5">
         <div className="rounded-lg bg-slate-50 p-4 text-sm dark:bg-slate-950/60">
@@ -185,6 +229,35 @@ export function SubmissionComposer({ detail }: { detail: TaskDetail }) {
           {blockedFiles.length > 0 && <Notice tone="red">Remove failed or quarantined files before submitting.</Notice>}
         </div>
 
+        <div className="space-y-2">
+          <p className="flex items-center gap-1.5 text-sm font-medium"><Link2 className="h-4 w-4 text-slate-500" /> Links</p>
+          <p className="text-xs text-slate-500">Add a link to work stored elsewhere, such as a Figma file, a cloud folder or a live preview.</p>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              aria-label="Link address"
+              placeholder="https://..."
+              inputMode="url"
+              value={linkUrl}
+              invalid={!!linkError}
+              onChange={(e) => { setLinkUrl(e.target.value); setLinkError(null); }}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addLink(); } }}
+              className="sm:flex-[2]"
+            />
+            <Input
+              aria-label="Link label (optional)"
+              placeholder="Label (optional)"
+              value={linkLabel}
+              maxLength={200}
+              onChange={(e) => setLinkLabel(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addLink(); } }}
+              className="sm:flex-1"
+            />
+            <Button variant="outline" size="sm" icon={<Plus className="h-4 w-4" />} loading={savingLink} disabled={!linkUrl.trim()} onClick={addLink}>Add link</Button>
+          </div>
+          {linkError && <p className="text-xs text-red-600" role="alert">{linkError}</p>}
+          <LinkList links={links} onRemove={removeLink} />
+        </div>
+
         {previous && previous.media.length > 0 && (
           <div className="space-y-2">
             <p className="text-sm font-medium">Reuse unchanged files from v{previous.sequence}</p>
@@ -200,7 +273,7 @@ export function SubmissionComposer({ detail }: { detail: TaskDetail }) {
         {formError && <InlineError message={formError} />}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
           <p className="flex items-center gap-1.5 text-xs text-slate-500">
-            {ready ? <><CheckCircle2 className="h-4 w-4 text-emerald-600" /> Ready to submit — files and note will be frozen as v{draft.sequence}.</> : "Submit unlocks when all files are available and the note is complete."}
+            {ready ? <><CheckCircle2 className="h-4 w-4 text-emerald-600" /> Ready to submit — files and note will be frozen as v{draft.sequence}.</> : "Submit unlocks when you have attached a file or link, every file is available and the note is complete."}
           </p>
           <Button icon={<Send className="h-4 w-4" />} disabled={!ready} loading={submitting} onClick={submit}>Submit v{draft.sequence} for review</Button>
         </div>

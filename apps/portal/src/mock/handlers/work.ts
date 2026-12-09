@@ -12,6 +12,7 @@ import {
   validation, visibleEmployees, visibleProjectIds, type MockReq,
 } from "../helpers";
 import { route } from "../routes";
+import { validLink } from "@/lib/api/work";
 
 /* ------------------------------------------------------------------ internal types */
 
@@ -784,6 +785,15 @@ const submissionRoutes = [
       for (const m of body.reuseMediaIds) if (allowed.has(m) && !s!.mediaIds.includes(m)) s!.mediaIds.push(m);
     }
     if (Array.isArray(body.workLogIds)) s!.workLogIds = body.workLogIds;
+    if (Array.isArray(body.links)) {
+      const links: NonNullable<T.Submission["links"]> = [];
+      for (const l of body.links as { id?: string; url?: string; label?: string }[]) {
+        const url = String(l?.url ?? "").trim();
+        if (!validLink(url)) validation({ links: "Enter a full link starting with https:// or http://." }, "One of the links is not a valid web address.");
+        if (!links.some((x) => x.url === url)) links.push({ id: l.id ?? uuid(), url, ...(l.label?.trim() ? { label: l.label.trim().slice(0, 200) } : {}) });
+      }
+      s!.links = links;
+    }
     return submissionView(db, s!);
   }),
 
@@ -801,7 +811,7 @@ const submissionRoutes = [
     const e: Record<string, string> = {};
     if (summary.length < 10) e.summary = "Describe the delivered work (at least 10 characters).";
     const media = s!.mediaIds.map((id) => db.media.find((m) => m.id === id));
-    if (media.length === 0) e.files = "Attach at least one file.";
+    if (media.length === 0 && !s!.links?.length) e.files = "Attach at least one file or link.";
     const notReady = media.filter((m) => !m || m.state !== "AVAILABLE");
     if (notReady.length) e.files = `${notReady.length} file(s) are not available yet. Wait for scanning and transfer to finish.`;
     if (Object.keys(e).length) validation(e, "The submission isn't ready yet.");

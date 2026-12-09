@@ -249,6 +249,13 @@ export interface MediaAsset {
 
 export type SubmissionState = "DRAFT" | "SUBMITTED" | "SUPERSEDED";
 
+/** A web link attached to a submission (Figma, cloud folder, live preview...). */
+export interface SubmissionLink {
+  id: UUID;
+  url: string;
+  label?: string;
+}
+
 export interface Submission {
   id: UUID;
   taskId: UUID;
@@ -257,6 +264,7 @@ export interface Submission {
   summary: string;
   state: SubmissionState;
   mediaIds: UUID[];
+  links?: SubmissionLink[];
   workLogIds: UUID[];
   submittedAt?: ISODateTime;
   frozenAt?: ISODateTime;

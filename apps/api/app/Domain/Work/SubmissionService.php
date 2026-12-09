@@ -88,6 +88,10 @@ final class SubmissionService
                 }
             }
         }
+        if (array_key_exists('links', $data)) {
+            // The whole list is replaced: the composer sends what the author sees.
+            $submission->links = SubmissionLinks::normalize($data['links'] ?? []);
+        }
         if (array_key_exists('workLogIds', $data)) {
             $requested = array_values(array_unique($data['workLogIds'] ?? []));
             $ids = array_values(array_filter($requested, [WorkAccess::class, 'isUuid']));
@@ -139,9 +143,9 @@ final class SubmissionService
             $errors['summary'] = 'Describe the delivered work (at least 10 characters).';
         }
         $mediaIds = $submission->mediaIds();
-        if ($mediaIds === []) {
-            $errors['files'] = 'Attach at least one file.';
-        } else {
+        if ($mediaIds === [] && ($submission->links ?? []) === []) {
+            $errors['files'] = 'Attach at least one file or link.';
+        } elseif ($mediaIds !== []) {
             // Every file must be AVAILABLE: bytes received, scanned clean and transferred.
             $available = MediaAsset::query()->whereIn('id', $mediaIds)->where('state', 'AVAILABLE')->count();
             $notReady = count(array_unique($mediaIds)) - $available;
